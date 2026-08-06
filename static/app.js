@@ -1,0 +1,604 @@
+document.addEventListener("DOMContentLoaded", () => {
+    // ── App State ─────────────────────────────────────────────────────────────
+    let currentSessionId  = null;
+    let currentPageIndex  = 0;
+    let currentScale      = 1.0;
+    let debounceTimer     = null;
+    let isPanning         = false;
+    let panStart          = { x: 0, y: 0 };
+    let panOffset         = { x: 0, y: 0 };
+    let currentStats      = null;
+
+    // ── DOM Elements ──────────────────────────────────────────────────────────
+    const fileInput       = document.getElementById("fileInput");
+    const dropzone        = document.getElementById("dropzone");
+    const canvasWrapper   = document.getElementById("canvasWrapper");
+    const previewImage    = document.getElementById("previewImage");
+    const loaderOverlay   = document.getElementById("loaderOverlay");
+    const pageBar         = document.getElementById("pageBar");
+    const pageChips       = document.getElementById("pageChips");
+    const viewportInner   = document.getElementById("viewportInner");
+    const viewport        = document.querySelector(".viewport");
+
+    const sampleModal     = document.getElementById("sampleModal");
+    const btnSampleLoad   = document.getElementById("btnSampleLoad");
+    const btnCloseModal   = document.getElementById("btnCloseModal");
+
+    // Params
+    const paramOffset      = document.getElementById("paramOffset");
+    const paramSmooth      = document.getElementById("paramSmooth");
+    const paramJoinStyle   = document.getElementById("paramJoinStyle");
+    const paramDetectionMode = document.getElementById("paramDetectionMode");
+    const paramAlphaThresh = document.getElementById("paramAlphaThresh");
+    const paramBgThresh    = document.getElementById("paramBgThresh");
+    const paramFillHoles   = document.getElementById("paramFillHoles");
+    const paramSheetMode   = document.getElementById("paramSheetMode");
+
+    // Edge Refinement
+    const paramBlur        = document.getElementById("paramBlur");
+    const paramMorph       = document.getElementById("paramMorph");
+    const paramMinArea     = document.getElementById("paramMinArea");
+    const lblBlur          = document.getElementById("lblBlur");
+    const lblMorph         = document.getElementById("lblMorph");
+    const lblMinArea       = document.getElementById("lblMinArea");
+
+    const paramPagePreset  = document.getElementById("paramPagePreset");
+    const paramCustomW     = document.getElementById("paramCustomW");
+    const paramCustomH     = document.getElementById("paramCustomH");
+    const paramSpacing     = document.getElementById("paramSpacing");
+    const paramMargin      = document.getElementById("paramMargin");
+    const paramMaxStk      = document.getElementById("paramMaxStk");
+    const paramRegMarks    = document.getElementById("paramRegMarks");
+
+    // Labels
+    const lblOffset  = document.getElementById("lblOffset");
+    const lblSmooth  = document.getElementById("lblSmooth");
+    const lblAlpha   = document.getElementById("lblAlpha");
+    const lblBg      = document.getElementById("lblBg");
+    const lblSpacing = document.getElementById("lblSpacing");
+    const lblMargin  = document.getElementById("lblMargin");
+    const lblMaxStk  = document.getElementById("lblMaxStk");
+
+    // Status chips
+    const chipCount   = document.getElementById("chipCount");
+    const chipDims    = document.getElementById("chipDims");
+    const chipSticker = document.getElementById("chipSticker");
+    const zoomVal     = document.getElementById("zoomVal");
+
+    // Stats panel
+    const statsPanel  = document.getElementById("statsPanel");
+    const statCutlines = document.getElementById("statCutlines");
+    const statSheet   = document.getElementById("statSheet");
+    const statSticker = document.getElementById("statSticker");
+    const statGrid    = document.getElementById("statGrid");
+
+    // ── Tab Navigation ────────────────────────────────────────────────────────
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+            document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
+            btn.classList.add("active");
+            document.getElementById(btn.dataset.tab).classList.add("active");
+        });
+    });
+
+    // ── Preset / Custom dimensions toggle ─────────────────────────────────────
+    paramPagePreset.addEventListener("change", () => {
+        const box = document.getElementById("customDimsBox");
+        box.style.display = paramPagePreset.value === "Custom" ? "flex" : "none";
+        triggerUpdate();
+    });
+
+    // ── Slider Label Sync ─────────────────────────────────────────────────────
+    const bindSlider = (input, label, suffix = "", customFmt = null) => {
+        input.addEventListener("input", () => {
+            const val = input.value;
+            label.textContent = customFmt ? customFmt(val) : `${val}${suffix}`;
+            triggerUpdateDebounced();
+        });
+    };
+
+    bindSlider(paramOffset,      lblOffset,  " mm");
+    bindSlider(paramSmooth,      lblSmooth,  " mm");
+    bindSlider(paramAlphaThresh, lblAlpha,   "");
+    bindSlider(paramBgThresh,    lblBg,      "");
+    bindSlider(paramSpacing,     lblSpacing, " mm");
+    bindSlider(paramMargin,      lblMargin,  " mm");
+    bindSlider(paramMaxStk,      lblMaxStk,  "", v => v == 0 ? "0 (all)" : v);
+    bindSlider(paramBlur,        lblBlur,    " px");
+    bindSlider(paramMorph,       lblMorph,   " px");
+    bindSlider(paramMinArea,     lblMinArea, " mm\u00b2");
+
+    const paramScale = document.getElementById("paramScale");
+    const lblScale   = document.getElementById("lblScale");
+    const paramDpi   = document.getElementById("paramDpi");
+    const paramBleed = document.getElementById("paramBleed");
+    const lblBleed   = document.getElementById("lblBleed");
+
+    if (paramScale && lblScale) bindSlider(paramScale, lblScale, " %");
+    if (paramBleed && lblBleed) bindSlider(paramBleed, lblBleed, " mm");
+    if (paramDpi) paramDpi.addEventListener("change", triggerUpdate);
+
+    // Checkboxes and selects
+    [paramJoinStyle, paramDetectionMode, paramFillHoles, paramSheetMode,
+     paramCustomW, paramCustomH, paramRegMarks].forEach(elem => {
+        elem.addEventListener("change", triggerUpdate);
+    });
+
+    // ── Drag and Drop ─────────────────────────────────────────────────────────
+    dropzone.addEventListener("dragover", e => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+    });
+
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+
+    dropzone.addEventListener("drop", e => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+        if (e.dataTransfer.files.length > 0) handleFileUpload(e.dataTransfer.files);
+    });
+
+    fileInput.addEventListener("change", () => {
+        if (fileInput.files.length > 0) handleFileUpload(fileInput.files);
+    });
+
+    // ── Sample Modal ──────────────────────────────────────────────────────────
+    btnSampleLoad.addEventListener("click", () => sampleModal.classList.add("active"));
+    btnCloseModal.addEventListener("click", () => sampleModal.classList.remove("active"));
+    sampleModal.addEventListener("click", e => {
+        if (e.target === sampleModal) sampleModal.classList.remove("active");
+    });
+
+    document.querySelectorAll(".sample-card").forEach(card => {
+        card.addEventListener("click", () => {
+            sampleModal.classList.remove("active");
+            loadSample(card.dataset.path);
+        });
+    });
+
+    // ── File Upload ───────────────────────────────────────────────────────────
+    function handleFileUpload(fileList) {
+        const formData = new FormData();
+        const files = fileList instanceof FileList ? Array.from(fileList) : (Array.isArray(fileList) ? fileList : [fileList]);
+        files.forEach(f => formData.append("files", f));
+        showLoader(true);
+        fetch("/api/upload", { method: "POST", body: formData })
+            .then(res => res.json())
+            .then(data => {
+                if (data.error) { showToast(data.error, "error"); showLoader(false); return; }
+                initSession(data);
+                showToast(`Loaded ${data.pages.length} graphic item(s)`, "success");
+            })
+            .catch(err => { showToast("Upload failed: " + err, "error"); showLoader(false); });
+    }
+
+    function loadSample(samplePath) {
+        showLoader(true);
+        fetch("/api/load_sample", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sample_path: samplePath })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.error) { showToast(data.error, "error"); showLoader(false); return; }
+                initSession(data);
+            })
+            .catch(err => { showToast("Failed to load sample: " + err, "error"); showLoader(false); });
+    }
+
+    function initSession(data) {
+        currentSessionId = data.session_id;
+        currentPageIndex = 0;
+
+        dropzone.style.display = "none";
+        canvasWrapper.style.display = "flex";
+
+        pageChips.innerHTML = "";
+        if (data.pages.length > 1) {
+            pageBar.style.display = "flex";
+            data.pages.forEach((p, idx) => {
+                const chip = document.createElement("div");
+                chip.className = `chip-page ${idx === 0 ? 'active' : ''}`;
+                chip.textContent = p.label;
+                chip.addEventListener("click", () => {
+                    document.querySelectorAll(".chip-page").forEach(c => c.classList.remove("active"));
+                    chip.classList.add("active");
+                    currentPageIndex = idx;
+                    triggerUpdate();
+                });
+                pageChips.appendChild(chip);
+            });
+        } else {
+            pageBar.style.display = "none";
+        }
+
+        triggerUpdate();
+    }
+
+    // ── Processing ────────────────────────────────────────────────────────────
+    function triggerUpdateDebounced() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(triggerUpdate, 280);
+    }
+
+    function triggerUpdate() {
+        if (!currentSessionId) return;
+        showLoader(true);
+        viewport.classList.add("processing");
+
+        const maxStk = parseInt(paramMaxStk.value);
+        const paramScale = document.getElementById("paramScale");
+        const paramDpi   = document.getElementById("paramDpi");
+        const paramBleed = document.getElementById("paramBleed");
+
+        const payload = {
+            session_id:          currentSessionId,
+            page_index:          currentPageIndex,
+            scale_percent:       paramScale ? parseFloat(paramScale.value) : 100,
+            dpi:                 paramDpi ? parseInt(paramDpi.value) : 300,
+            bleed_mm:            paramBleed ? parseFloat(paramBleed.value) : 0.0,
+            offset_mm:           parseFloat(paramOffset.value),
+            smooth_tolerance_mm: parseFloat(paramSmooth.value),
+            join_style:          paramJoinStyle.value,
+            detection_mode:      paramDetectionMode.value,
+            alpha_threshold:     parseInt(paramAlphaThresh.value),
+            bg_threshold:        parseInt(paramBgThresh.value),
+            fill_holes:          paramFillHoles.checked,
+            blur_radius:         parseInt(paramBlur.value),
+            morph_kernel:        parseInt(paramMorph.value),
+            min_area_mm2:        parseFloat(paramMinArea.value),
+            sheet_mode:          paramSheetMode.checked,
+            page_size_name:      paramPagePreset.value,
+            custom_unit:         document.getElementById("paramCustomUnit") ? document.getElementById("paramCustomUnit").value : "mm",
+            custom_w_mm:         parseFloat(paramCustomW.value),
+            custom_h_mm:         parseFloat(paramCustomH.value),
+            spacing_mm:          parseFloat(paramSpacing.value),
+            margin_mm:           parseFloat(paramMargin.value),
+            draw_reg_marks:      paramRegMarks.checked,
+            max_stickers:        maxStk,
+        };
+
+        fetch("/api/process", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        })
+            .then(res => res.json())
+            .then(data => {
+                showLoader(false);
+                viewport.classList.remove("processing");
+                if (data.error) { showToast(data.error, "error"); return; }
+
+                const s = data.stats;
+                currentStats = s;
+
+                // Update preview with fade
+                previewImage.classList.remove("loaded");
+                previewImage.src = data.preview_b64;
+                previewImage.onload = () => previewImage.classList.add("loaded");
+
+                chipCount.innerHTML = `<i class="fa-solid fa-shapes"></i> ${s.cutline_count} Cutlines`;
+                chipDims.innerHTML  = `<i class="fa-solid fa-ruler"></i> ${s.width_mm} × ${s.height_mm} mm`;
+
+                if (s.sticker_size_mm) {
+                    chipSticker.innerHTML = `<i class="fa-solid fa-tag"></i> ${s.sticker_size_mm}`;
+                    chipSticker.style.display = "flex";
+                }
+
+                // Stats panel
+                updateStatsPanel(s);
+
+                // Reset zoom
+                currentScale = 1.0;
+                updateZoom();
+            })
+            .catch(err => {
+                showLoader(false);
+                viewport.classList.remove("processing");
+                showToast("Processing failed: " + err, "error");
+            });
+    }
+
+    function updateStatsPanel(s) {
+        statsPanel.style.display = "block";
+        statCutlines.textContent = s.cutline_count;
+        statSheet.textContent    = `${s.width_mm} × ${s.height_mm} mm`;
+        statSticker.textContent  = s.sticker_size_mm || "—";
+        if (s.grid && s.grid.cols) {
+            statGrid.textContent = `${s.grid.cols} × ${s.grid.rows} = ${s.grid.count} stickers`;
+        } else {
+            statGrid.textContent = "Single image";
+        }
+    }
+
+    function showLoader(show) {
+        loaderOverlay.classList.toggle("active", show);
+    }
+
+    // ── Zoom ──────────────────────────────────────────────────────────────────
+    document.getElementById("btnZoomIn").addEventListener("click", () => {
+        currentScale = Math.min(currentScale * 1.25, 5.0);
+        updateZoom();
+    });
+
+    document.getElementById("btnZoomOut").addEventListener("click", () => {
+        currentScale = Math.max(currentScale / 1.25, 0.2);
+        updateZoom();
+    });
+
+    document.getElementById("btnZoomReset").addEventListener("click", () => {
+        currentScale = 1.0;
+        panOffset = { x: 0, y: 0 };
+        updateZoom();
+    });
+
+    // Mouse-wheel zoom on preview
+    viewportInner.addEventListener("wheel", e => {
+        if (!currentSessionId) return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 1.1 : 0.9;
+        currentScale = Math.max(0.2, Math.min(5.0, currentScale * delta));
+        updateZoom();
+    }, { passive: false });
+
+    // Pan with mouse drag
+    viewportInner.addEventListener("mousedown", e => {
+        if (e.button === 0) {
+            isPanning = true;
+            panStart = { x: e.clientX - panOffset.x, y: e.clientY - panOffset.y };
+        }
+    });
+    document.addEventListener("mousemove", e => {
+        if (!isPanning) return;
+        panOffset = { x: e.clientX - panStart.x, y: e.clientY - panStart.y };
+        previewImage.style.transform = `scale(${currentScale}) translate(${panOffset.x / currentScale}px, ${panOffset.y / currentScale}px)`;
+    });
+    document.addEventListener("mouseup", () => { isPanning = false; });
+
+    function updateZoom() {
+        panOffset = { x: 0, y: 0 };
+        previewImage.style.transform = `scale(${currentScale})`;
+        zoomVal.textContent = `${Math.round(currentScale * 100)}%`;
+    }
+
+    // ── Keyboard Shortcuts ────────────────────────────────────────────────────
+    document.addEventListener("keydown", e => {
+        if (e.ctrlKey || e.metaKey) {
+            switch (e.key) {
+                case "o": case "O":
+                    e.preventDefault();
+                    fileInput.click();
+                    break;
+                case "e": case "E":
+                    e.preventDefault();
+                    if (currentSessionId) triggerDownload("zip");
+                    break;
+                case "s": case "S":
+                    e.preventDefault();
+                    if (currentSessionId) triggerDownload("png_preview");
+                    break;
+                case "=": case "+":
+                    e.preventDefault();
+                    currentScale = Math.min(currentScale * 1.25, 5.0);
+                    updateZoom();
+                    break;
+                case "-":
+                    e.preventDefault();
+                    currentScale = Math.max(currentScale / 1.25, 0.2);
+                    updateZoom();
+                    break;
+                case "0":
+                    e.preventDefault();
+                    currentScale = 1.0;
+                    panOffset = { x: 0, y: 0 };
+                    updateZoom();
+                    break;
+            }
+        }
+    });
+
+    // ── Export Handlers ───────────────────────────────────────────────────────
+    function triggerDownload(exportType) {
+        if (!currentSessionId) {
+            showToast("Please upload a file first!", "warning");
+            return;
+        }
+        window.location.href = `/api/download/${currentSessionId}/${exportType}`;
+        showToast(`Downloading ${exportType.replace("_", " ")}…`, "info");
+    }
+
+    const bindDownload = (btnId, exportType) =>
+        document.getElementById(btnId).addEventListener("click", () => triggerDownload(exportType));
+
+    bindDownload("btnExportDXF",         "dxf");
+    bindDownload("btnExportSVG",         "svg");
+    bindDownload("btnExportPdfCombined", "pdf_combined");
+    bindDownload("btnExportPdfCutlines", "pdf_cutlines");
+    bindDownload("btnExportPdfArtwork",  "pdf_artwork");
+    bindDownload("btnExportPng",         "png_preview");
+    bindDownload("btnExportZip",         "zip");
+
+    // ── Toast Notifications ───────────────────────────────────────────────────
+    function showToast(msg, type = "success", durationMs = 3500) {
+        const container = document.getElementById("toastContainer");
+        const toast     = document.createElement("div");
+        toast.className = `toast ${type}`;
+
+        const icon = { success: "fa-check-circle", error: "fa-circle-xmark",
+                       warning: "fa-triangle-exclamation", info: "fa-circle-info" }[type] || "fa-circle-info";
+
+        toast.innerHTML = `<i class="fa-solid ${icon}"></i><span>${msg}</span>`;
+        container.appendChild(toast);
+
+        setTimeout(() => {
+            toast.classList.add("removing");
+            toast.addEventListener("animationend", () => toast.remove());
+        }, durationMs);
+    }
+
+    // ── Custom Paper Preset Units & Quick Buttons ────────────────────────────────
+    const paramCustomUnit = document.getElementById("paramCustomUnit");
+    const lblCustomW      = document.getElementById("lblCustomW");
+    const lblCustomH      = document.getElementById("lblCustomH");
+
+    if (paramCustomUnit) {
+        paramCustomUnit.addEventListener("change", () => {
+            const unit = paramCustomUnit.value;
+            if (lblCustomW) lblCustomW.textContent = `Width (${unit})`;
+            if (lblCustomH) lblCustomH.textContent = `Height (${unit})`;
+            triggerUpdate();
+        });
+    }
+
+    const setCustomSize = (w, h, unit) => {
+        paramPagePreset.value = "Custom";
+        const box = document.getElementById("customDimsBox");
+        if (box) box.style.display = "flex";
+        if (paramCustomUnit) paramCustomUnit.value = unit;
+        if (lblCustomW) lblCustomW.textContent = `Width (${unit})`;
+        if (lblCustomH) lblCustomH.textContent = `Height (${unit})`;
+        paramCustomW.value = w;
+        paramCustomH.value = h;
+        triggerUpdate();
+    };
+
+    const btn12x18 = document.getElementById("preset12x18");
+    const btn12x12 = document.getElementById("preset12x12");
+    const btnA4    = document.getElementById("presetA4");
+    const btnA3    = document.getElementById("presetA3");
+
+    if (btn12x18) btn12x18.addEventListener("click", () => setCustomSize(12, 18, "in"));
+    if (btn12x12) btn12x12.addEventListener("click", () => setCustomSize(12, 12, "in"));
+    if (btnA4)    btnA4.addEventListener("click", () => setCustomSize(210, 297, "mm"));
+    if (btnA3)    btnA3.addEventListener("click", () => setCustomSize(297, 420, "mm"));
+
+    // ── Image Enhancer Modal Interactions ───────────────────────────────────────
+    const enhancerModal         = document.getElementById("enhancerModal");
+    const btnOpenEnhancer       = document.getElementById("btnOpenEnhancer");
+    const btnCloseEnhancerModal = document.getElementById("btnCloseEnhancerModal");
+    const btnPreviewEnhance     = document.getElementById("btnPreviewEnhance");
+    const btnApplyEnhance       = document.getElementById("btnApplyEnhance");
+
+    const paramEnhDeblur        = document.getElementById("paramEnhDeblur");
+    const paramEnhDenoise       = document.getElementById("paramEnhDenoise");
+    const paramEnhContrast      = document.getElementById("paramEnhContrast");
+    const paramEnhUpscale       = document.getElementById("paramEnhUpscale");
+    const paramEnhEdgeSharpen   = document.getElementById("paramEnhEdgeSharpen");
+    const paramEnhAlphaClean    = document.getElementById("paramEnhAlphaClean");
+
+    const lblEnhDeblur          = document.getElementById("lblEnhDeblur");
+    const lblEnhDenoise         = document.getElementById("lblEnhDenoise");
+    const lblEnhContrast        = document.getElementById("lblEnhContrast");
+
+    const imgEnhanceOrig        = document.getElementById("imgEnhanceOrig");
+    const imgEnhanceResult      = document.getElementById("imgEnhanceResult");
+    const lblOrigDims           = document.getElementById("lblOrigDims");
+    const lblEnhancedDims       = document.getElementById("lblEnhancedDims");
+
+    let enhanceDebounceTimer = null;
+    const triggerEnhanceDebounced = () => {
+        clearTimeout(enhanceDebounceTimer);
+        enhanceDebounceTimer = setTimeout(() => runEnhance(false), 300);
+    };
+
+    const bindEnhancerSlider = (input, label, suffix = "") => {
+        if (!input || !label) return;
+        input.addEventListener("input", () => {
+            label.textContent = `${input.value}${suffix}`;
+            triggerEnhanceDebounced();
+        });
+    };
+
+    bindEnhancerSlider(paramEnhDeblur, lblEnhDeblur, "");
+    bindEnhancerSlider(paramEnhDenoise, lblEnhDenoise, "");
+    bindEnhancerSlider(paramEnhContrast, lblEnhContrast, "");
+
+    [paramEnhUpscale, paramEnhEdgeSharpen, paramEnhAlphaClean].forEach(elem => {
+        if (elem) elem.addEventListener("change", triggerEnhanceDebounced);
+    });
+
+    const runEnhance = (apply = false) => {
+        if (!currentSessionId) {
+            showToast("Please upload or select an image first", "warning");
+            return;
+        }
+
+        const payload = {
+            session_id:     currentSessionId,
+            page_index:     currentPageIndex,
+            deblur_amount:  parseFloat(paramEnhDeblur.value),
+            denoise_amount: parseFloat(paramEnhDenoise.value),
+            contrast_boost: parseFloat(paramEnhContrast.value),
+            upscale_factor: parseFloat(paramEnhUpscale.value),
+            edge_sharpen:   paramEnhEdgeSharpen.checked,
+            alpha_cleanup:  paramEnhAlphaClean.checked,
+            apply:          apply
+        };
+
+        if (btnApplyEnhance) btnApplyEnhance.disabled = true;
+        if (btnPreviewEnhance) btnPreviewEnhance.disabled = true;
+
+        fetch("/api/enhance", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (btnApplyEnhance) btnApplyEnhance.disabled = false;
+                if (btnPreviewEnhance) btnPreviewEnhance.disabled = false;
+
+                if (data.error) {
+                    showToast(data.error, "error");
+                    return;
+                }
+
+                if (imgEnhanceOrig) imgEnhanceOrig.src = data.b64_orig;
+                if (imgEnhanceResult) imgEnhanceResult.src = data.b64_enhanced;
+                if (lblOrigDims) lblOrigDims.textContent = `${data.orig_width} × ${data.orig_height} px`;
+                if (lblEnhancedDims) lblEnhancedDims.textContent = `✨ ${data.enhanced_width} × ${data.enhanced_height} px (HD Clear)`;
+
+                if (apply) {
+                    if (enhancerModal) enhancerModal.classList.remove("active");
+                    showToast("✨ Image unblurred & clear HD graphic applied to sheet!", "success");
+                    triggerUpdate();
+                }
+            })
+            .catch(err => {
+                if (btnApplyEnhance) btnApplyEnhance.disabled = false;
+                if (btnPreviewEnhance) btnPreviewEnhance.disabled = false;
+                showToast("Enhancement failed: " + err, "error");
+            });
+    };
+
+    if (btnOpenEnhancer) {
+        btnOpenEnhancer.addEventListener("click", () => {
+            if (!currentSessionId) {
+                showToast("Please upload an image or load a sample first", "warning");
+                return;
+            }
+            if (enhancerModal) enhancerModal.classList.add("active");
+            runEnhance(false);
+        });
+    }
+
+    if (btnCloseEnhancerModal) {
+        btnCloseEnhancerModal.addEventListener("click", () => enhancerModal.classList.remove("active"));
+    }
+
+    if (enhancerModal) {
+        enhancerModal.addEventListener("click", e => {
+            if (e.target === enhancerModal) enhancerModal.classList.remove("active");
+        });
+    }
+
+    if (btnPreviewEnhance) {
+        btnPreviewEnhance.addEventListener("click", () => runEnhance(false));
+    }
+
+    if (btnApplyEnhance) {
+        btnApplyEnhance.addEventListener("click", () => runEnhance(true));
+    }
+});
