@@ -1,0 +1,6 @@
+.venv/
+.vscode/
+java/out/
+app_temp/
+output/
+*.class

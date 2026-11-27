@@ -1,0 +1,1100 @@
+package sticker;
+
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.geom.*;
+import java.awt.image.BufferedImage;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.List;
+import java.util.zip.DeflaterOutputStream;
+
+public class StickerEngine {
+    public static final Map<String, double[]> PAGE_PRESETS = new LinkedHashMap<>();
+    static {
+        PAGE_PRESETS.put("A4", new double[]{210.0, 297.0});
+        PAGE_PRESETS.put("A3", new double[]{297.0, 420.0});
+        PAGE_PRESETS.put("A3+", new double[]{329.0, 483.0});
+        PAGE_PRESETS.put("Letter", new double[]{215.9, 279.4});
+        PAGE_PRESETS.put("Tabloid", new double[]{279.4, 431.8});
+        PAGE_PRESETS.put("12x12", new double[]{304.8, 304.8});
+        PAGE_PRESETS.put("12x18", new double[]{304.8, 457.2});
+        PAGE_PRESETS.put("13x19", new double[]{330.2, 482.6});
+    }
+
+    public int dpi;
+
+    public StickerEngine(int dpi) {
+        this.dpi = dpi;
+    }
+
+    public static double mmToPx(double mm, int dpi) {
+        return (mm * dpi) / 25.4;
+    }
+
+    public static double pxToMm(double px, int dpi) {
+        return (px * 25.4) / dpi;
+    }
+
+    public static class Placement {
+        public BufferedImage img;
+        public List<List<Point2D.Double>> polys;
+        public int x;
+        public int y;
+
+        public Placement(BufferedImage img, List<List<Point2D.Double>> polys, int x, int y) {
+            this.img = img;
+            this.polys = polys;
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    public static class SheetPage {
+        public BufferedImage sheetImg;
+        public List<List<Point2D.Double>> sheetPolys;
+        public int widthPx;
+        public int heightPx;
+        public int placedCount;
+
+        public SheetPage(BufferedImage sheetImg, List<List<Point2D.Double>> sheetPolys, int widthPx, int heightPx, int placedCount) {
+            this.sheetImg = sheetImg;
+            this.sheetPolys = sheetPolys;
+            this.widthPx = widthPx;
+            this.heightPx = heightPx;
+            this.placedCount = placedCount;
+        }
+    }
+
+    public static class GridInfo {
+        public int cols;
+        public int rows;
+        public int count;
+        public double stickerWMm;
+        public double stickerHMm;
+    }
+
+    public static class Item {
+        public BufferedImage img;
+        public List<List<Point2D.Double>> polys;
+
+        public Item(BufferedImage img, List<List<Point2D.Double>> polys) {
+            this.img = img;
+            this.polys = polys;
+        }
+    }
+
+    public BufferedImage loadImage(File file) throws IOException {
+        BufferedImage raw = ImageIO.read(file);
+        if (raw == null) {
+            throw new IOException("Unsupported or unreadable image: " + file.getName());
+        }
+        return toARGB(raw);
+    }
+
+    public BufferedImage loadImage(byte[] bytes) throws IOException {
+        BufferedImage raw = ImageIO.read(new ByteArrayInputStream(bytes));
+        if (raw == null) {
+            throw new IOException("Unsupported or unreadable image bytes");
+        }
+        return toARGB(raw);
+    }
+
+    public static BufferedImage toARGB(BufferedImage src) {
+        if (src.getType() == BufferedImage.TYPE_INT_ARGB) {
+            return src;
+        }
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = out.createGraphics();
+        g.drawImage(src, 0, 0, null);
+        g.dispose();
+        return out;
+    }
+
+    public BufferedImage trimTransparentMargins(BufferedImage img, int alphaThreshold) {
+        int w = img.getWidth(), h = img.getHeight();
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int a = (img.getRGB(x, y) >>> 24) & 0xFF;
+                if (a > alphaThreshold) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return img;
+        if (minX == 0 && minY == 0 && maxX == w - 1 && maxY == h - 1) return img;
+        return toARGB(img.getSubimage(minX, minY, maxX - minX + 1, maxY - minY + 1));
+    }
+
+    public BufferedImage resizeArtwork(BufferedImage img, Double targetWMm, Double targetHMm, Double scalePercent) {
+        int ow = img.getWidth();
+        int oh = img.getHeight();
+        double aspect = oh > 0 ? (double) ow / oh : 1.0;
+        int nw = ow;
+        int nh = oh;
+
+        if (scalePercent != null && scalePercent > 0 && Math.abs(scalePercent - 100.0) > 0.01) {
+            double f = scalePercent / 100.0;
+            nw = Math.max(1, (int) Math.round(ow * f));
+            nh = Math.max(1, (int) Math.round(oh * f));
+        } else if (targetWMm != null && targetWMm > 0) {
+            nw = Math.max(1, (int) Math.round(mmToPx(targetWMm, dpi)));
+            nh = Math.max(1, (int) Math.round(nw / aspect));
+        } else if (targetHMm != null && targetHMm > 0) {
+            nh = Math.max(1, (int) Math.round(mmToPx(targetHMm, dpi)));
+            nw = Math.max(1, (int) Math.round(nh * aspect));
+        }
+
+        if (nw == ow && nh == oh) {
+            return toARGB(img);
+        }
+        BufferedImage resized = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = resized.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.drawImage(img, 0, 0, nw, nh, null);
+        g.dispose();
+        return resized;
+    }
+
+    public boolean[][] extractArtworkMask(
+            BufferedImage img,
+            int alphaThreshold,
+            int bgThreshold,
+            boolean fillHoles,
+            String mode,
+            int blurRadius,
+            int morphKernel
+    ) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        boolean[][] mask = new boolean[h][w];
+        boolean hasTransparent = false;
+
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int a = (img.getRGB(x, y) >>> 24) & 0xFF;
+                if (a <= alphaThreshold) {
+                    hasTransparent = true;
+                    break;
+                }
+            }
+            if (hasTransparent) break;
+        }
+
+        String effectiveMode = mode;
+        if ("auto".equals(mode)) {
+            effectiveMode = hasTransparent ? "alpha" : "white_bg";
+        }
+
+        if ("alpha".equals(effectiveMode)) {
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int a = (img.getRGB(x, y) >>> 24) & 0xFF;
+                    mask[y][x] = a > alphaThreshold;
+                }
+            }
+        } else {
+            // white_bg: foreground is non-white or transparent-checked
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int argb = img.getRGB(x, y);
+                    int a = (argb >>> 24) & 0xFF;
+                    int r = (argb >>> 16) & 0xFF;
+                    int g = (argb >>> 8) & 0xFF;
+                    int b = argb & 0xFF;
+                    boolean isBg = (a <= alphaThreshold) || (r >= bgThreshold && g >= bgThreshold && b >= bgThreshold);
+                    mask[y][x] = !isBg;
+                }
+            }
+            // If entire image is dark/opaque (e.g. photo), ensure at least border-connected white is bg
+            boolean anyTrue = false;
+            for (int y = 0; y < h && !anyTrue; y++) {
+                for (int x = 0; x < w; x++) {
+                    if (mask[y][x]) { anyTrue = true; break; }
+                }
+            }
+            if (!anyTrue) {
+                for (int y = 0; y < h; y++) Arrays.fill(mask[y], true);
+            }
+        }
+
+        if (morphKernel > 1) {
+            mask = morphClose(mask, Math.min(7, morphKernel));
+        }
+        if (fillHoles) {
+            mask = fillMaskHoles(mask);
+        }
+        return mask;
+    }
+
+    private boolean[][] morphClose(boolean[][] src, int k) {
+        int h = src.length, w = src[0].length;
+        int r = k / 2;
+        boolean[][] dil = new boolean[h][w];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                boolean hit = false;
+                for (int dy = -r; dy <= r && !hit; dy++) {
+                    int ny = y + dy;
+                    if (ny < 0 || ny >= h) continue;
+                    for (int dx = -r; dx <= r; dx++) {
+                        int nx = x + dx;
+                        if (nx >= 0 && nx < w && src[ny][nx]) { hit = true; break; }
+                    }
+                }
+                dil[y][x] = hit;
+            }
+        }
+        boolean[][] ero = new boolean[h][w];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                boolean all = true;
+                for (int dy = -r; dy <= r && all; dy++) {
+                    int ny = y + dy;
+                    if (ny < 0 || ny >= h) { all = false; break; }
+                    for (int dx = -r; dx <= r; dx++) {
+                        int nx = x + dx;
+                        if (nx < 0 || nx >= w || !dil[ny][nx]) { all = false; break; }
+                    }
+                }
+                ero[y][x] = all;
+            }
+        }
+        return ero;
+    }
+
+    private boolean[][] fillMaskHoles(boolean[][] mask) {
+        int h = mask.length, w = mask[0].length;
+        boolean[][] outside = new boolean[h][w];
+        ArrayDeque<int[]> q = new ArrayDeque<>();
+        for (int x = 0; x < w; x++) {
+            if (!mask[0][x]) { outside[0][x] = true; q.add(new int[]{x, 0}); }
+            if (!mask[h - 1][x]) { outside[h - 1][x] = true; q.add(new int[]{x, h - 1}); }
+        }
+        for (int y = 0; y < h; y++) {
+            if (!mask[y][0] && !outside[y][0]) { outside[y][0] = true; q.add(new int[]{0, y}); }
+            if (!mask[y][w - 1] && !outside[y][w - 1]) { outside[y][w - 1] = true; q.add(new int[]{w - 1, y}); }
+        }
+        int[] dxs = {1, -1, 0, 0}, dys = {0, 0, 1, -1};
+        while (!q.isEmpty()) {
+            int[] p = q.poll();
+            for (int d = 0; d < 4; d++) {
+                int nx = p[0] + dxs[d], ny = p[1] + dys[d];
+                if (nx >= 0 && nx < w && ny >= 0 && ny < h && !mask[ny][nx] && !outside[ny][nx]) {
+                    outside[ny][nx] = true;
+                    q.add(new int[]{nx, ny});
+                }
+            }
+        }
+        boolean[][] filled = new boolean[h][w];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                filled[y][x] = !outside[y][x];
+            }
+        }
+        return filled;
+    }
+
+    public BufferedImage generateArtworkBleed(BufferedImage img, boolean[][] mask, double bleedMm) {
+        int bleedPx = (int) Math.ceil(mmToPx(bleedMm, dpi));
+        if (bleedPx <= 0) return img;
+        int w = img.getWidth(), h = img.getHeight();
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        int[][] nearestRgb = new int[h][w];
+        int[][] dist = new int[h][w];
+        ArrayDeque<int[]> q = new ArrayDeque<>();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (mask[y][x]) {
+                    dist[y][x] = 0;
+                    nearestRgb[y][x] = img.getRGB(x, y);
+                    q.add(new int[]{x, y});
+                } else {
+                    dist[y][x] = Integer.MAX_VALUE;
+                }
+            }
+        }
+        int[] dxs = {1, -1, 0, 0}, dys = {0, 0, 1, -1};
+        while (!q.isEmpty()) {
+            int[] p = q.poll();
+            int cd = dist[p[1]][p[0]];
+            if (cd >= bleedPx) continue;
+            for (int d = 0; d < 4; d++) {
+                int nx = p[0] + dxs[d], ny = p[1] + dys[d];
+                if (nx >= 0 && nx < w && ny >= 0 && ny < h && dist[ny][nx] > cd + 1) {
+                    dist[ny][nx] = cd + 1;
+                    nearestRgb[ny][nx] = nearestRgb[p[1]][p[0]] | 0xFF000000;
+                    q.add(new int[]{nx, ny});
+                }
+            }
+        }
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                out.setRGB(x, y, dist[y][x] <= bleedPx ? nearestRgb[y][x] : img.getRGB(x, y));
+            }
+        }
+        return out;
+    }
+
+    public List<List<Point2D.Double>> findContours(boolean[][] mask, double minAreaMm2) {
+        int h = mask.length, w = mask[0].length;
+        double minAreaPx = mmToPx(Math.sqrt(Math.max(0.1, minAreaMm2)), dpi);
+        minAreaPx = minAreaPx * minAreaPx;
+
+        // Connected components on mask -> extract outer boundary polygon per component
+        boolean[][] visited = new boolean[h][w];
+        List<List<Point2D.Double>> contours = new ArrayList<>();
+        int[] dxs = {1, -1, 0, 0}, dys = {0, 0, 1, -1};
+
+        for (int sy = 0; sy < h; sy++) {
+            for (int sx = 0; sx < w; sx++) {
+                if (!mask[sy][sx] || visited[sy][sx]) continue;
+                ArrayDeque<int[]> q = new ArrayDeque<>();
+                q.add(new int[]{sx, sy});
+                visited[sy][sx] = true;
+                int count = 0;
+                int minX = sx, maxX = sx, minY = sy, maxY = sy;
+                List<int[]> comp = new ArrayList<>();
+
+                while (!q.isEmpty()) {
+                    int[] p = q.poll();
+                    comp.add(p);
+                    count++;
+                    if (p[0] < minX) minX = p[0];
+                    if (p[0] > maxX) maxX = p[0];
+                    if (p[1] < minY) minY = p[1];
+                    if (p[1] > maxY) maxY = p[1];
+                    for (int d = 0; d < 4; d++) {
+                        int nx = p[0] + dxs[d], ny = p[1] + dys[d];
+                        if (nx >= 0 && nx < w && ny >= 0 && ny < h && mask[ny][nx] && !visited[ny][nx]) {
+                            visited[ny][nx] = true;
+                            q.add(new int[]{nx, ny});
+                        }
+                    }
+                }
+                if (count < minAreaPx) continue;
+
+                // Fast check: if component fills its bounding box almost completely (>=98%), use exact rectangle
+                int boxArea = (maxX - minX + 1) * (maxY - minY + 1);
+                if (count >= boxArea * 0.98) {
+                    List<Point2D.Double> rect = Arrays.asList(
+                            new Point2D.Double(minX, minY),
+                            new Point2D.Double(maxX + 1, minY),
+                            new Point2D.Double(maxX + 1, maxY + 1),
+                            new Point2D.Double(minX, maxY + 1)
+                    );
+                    contours.add(rect);
+                } else {
+                    List<Point2D.Double> traced = traceOuterBoundary(mask, comp, w, h);
+                    if (traced.size() >= 3) {
+                        contours.add(traced);
+                    }
+                }
+            }
+        }
+        return contours;
+    }
+
+    private List<Point2D.Double> traceOuterBoundary(boolean[][] mask, List<int[]> comp, int w, int h) {
+        // Exact pixel-grid half-edge boundary tracing: guaranteed simple, closed, outer-only
+        Map<Long, List<Long>> adj = new HashMap<>();
+        for (int[] p : comp) {
+            int x = p[0], y = p[1];
+            if (y == 0 || !mask[y - 1][x]) addEdge(adj, key(x, y), key(x + 1, y));
+            if (x + 1 >= w || !mask[y][x + 1]) addEdge(adj, key(x + 1, y), key(x + 1, y + 1));
+            if (y + 1 >= h || !mask[y + 1][x]) addEdge(adj, key(x + 1, y + 1), key(x, y + 1));
+            if (x == 0 || !mask[y][x - 1]) addEdge(adj, key(x, y + 1), key(x, y));
+        }
+
+        List<Point2D.Double> bestLoop = Collections.emptyList();
+        double bestArea = 0;
+        while (!adj.isEmpty()) {
+            long start = adj.keySet().iterator().next();
+            List<Long> nexts = adj.get(start);
+            long cur = nexts.remove(nexts.size() - 1);
+            if (nexts.isEmpty()) adj.remove(start);
+
+            List<Point2D.Double> loop = new ArrayList<>();
+            loop.add(new Point2D.Double((int) (start >>> 32), (int) start));
+            long prev = start;
+            int guard = adj.size() + comp.size() * 4 + 16;
+            while (cur != start && guard-- > 0) {
+                int cx = (int) (cur >>> 32), cy = (int) cur;
+                loop.add(new Point2D.Double(cx, cy));
+                List<Long> opts = adj.get(cur);
+                if (opts == null || opts.isEmpty()) break;
+                int px = (int) (prev >>> 32), py = (int) prev;
+                int inDx = cx - px, inDy = cy - py;
+                // Pick the tightest right-hand turn to stay on the outer perimeter
+                int bestIdx = 0;
+                if (opts.size() > 1) {
+                    double bestScore = Double.NEGATIVE_INFINITY;
+                    for (int i = 0; i < opts.size(); i++) {
+                        long cand = opts.get(i);
+                        int nx = (int) (cand >>> 32) - cx;
+                        int ny = (int) cand - cy;
+                        // Right turn in Y-down coords: cross = inDx*ny - inDy*nx < 0, score by angle
+                        double angle = Math.atan2(inDx * ny - inDy * nx, inDx * nx + inDy * ny);
+                        double score = -angle;
+                        if (score > bestScore) { bestScore = score; bestIdx = i; }
+                    }
+                }
+                long next = opts.remove(bestIdx);
+                if (opts.isEmpty()) adj.remove(cur);
+                prev = cur;
+                cur = next;
+            }
+            if (loop.size() >= 3) {
+                double area = signedArea(loop);
+                if (area > bestArea) {
+                    bestArea = area;
+                    bestLoop = loop;
+                }
+            }
+        }
+        return bestLoop;
+    }
+
+    private static long key(int x, int y) {
+        return (((long) x) << 32) | (y & 0xFFFFFFFFL);
+    }
+
+    private static void addEdge(Map<Long, List<Long>> adj, long u, long v) {
+        adj.computeIfAbsent(u, k -> new ArrayList<>(2)).add(v);
+    }
+
+    private static double signedArea(List<Point2D.Double> pts) {
+        double a = 0;
+        int n = pts.size();
+        for (int i = 0; i < n; i++) {
+            Point2D.Double p1 = pts.get(i);
+            Point2D.Double p2 = pts.get((i + 1) % n);
+            a += (p1.x * p2.y - p2.x * p1.y);
+        }
+        return 0.5 * a;
+    }
+
+    private List<Point2D.Double> simplifyClosedRing(List<Point2D.Double> pts, double eps) {
+        if (pts.size() <= 4) return pts;
+        int farIdx = 0;
+        double maxD = -1;
+        Point2D.Double p0 = pts.get(0);
+        for (int i = 1; i < pts.size(); i++) {
+            double d = p0.distanceSq(pts.get(i));
+            if (d > maxD) { maxD = d; farIdx = i; }
+        }
+        if (farIdx <= 0 || farIdx >= pts.size() - 1) return pts;
+        List<Point2D.Double> h1 = simplifyDouglasPeucker(pts.subList(0, farIdx + 1), eps);
+        List<Point2D.Double> h2List = new ArrayList<>(pts.subList(farIdx, pts.size()));
+        h2List.add(p0);
+        List<Point2D.Double> h2 = simplifyDouglasPeucker(h2List, eps);
+        List<Point2D.Double> out = new ArrayList<>(h1.subList(0, Math.max(0, h1.size() - 1)));
+        if (h2.size() > 1) out.addAll(h2.subList(0, h2.size() - 1));
+        return out.size() >= 3 ? out : pts;
+    }
+
+    public List<List<Point2D.Double>> generateOffsetPolygons(
+            List<List<Point2D.Double>> contours,
+            double offsetMm,
+            double smoothTolMm,
+            String joinStyle
+    ) {
+        double offsetPx = mmToPx(offsetMm, dpi);
+        double tolPx = Math.max(0.5, mmToPx(smoothTolMm, dpi));
+        int join = BasicStroke.JOIN_ROUND;
+        if ("mitre".equals(joinStyle)) join = BasicStroke.JOIN_MITER;
+        else if ("bevel".equals(joinStyle)) join = BasicStroke.JOIN_BEVEL;
+
+        Area combined = new Area();
+        for (List<Point2D.Double> c : contours) {
+            if (c.size() < 3) continue;
+            List<Point2D.Double> simp = simplifyClosedRing(c, tolPx);
+            Path2D.Double p = toPath(simp);
+            p.setWindingRule(Path2D.WIND_NON_ZERO);
+            Area a = new Area(p);
+            if (offsetPx > 0.1) {
+                BasicStroke stroke = new BasicStroke((float) (offsetPx * 2.0), BasicStroke.CAP_ROUND, join, 10.0f);
+                a.add(new Area(stroke.createStrokedShape(p)));
+            }
+            combined.add(a);
+        }
+
+        List<List<Point2D.Double>> allRings = new ArrayList<>();
+        PathIterator it = combined.getPathIterator(null, Math.max(0.5, tolPx * 0.5));
+        double[] coords = new double[6];
+        List<Point2D.Double> cur = null;
+        while (!it.isDone()) {
+            int type = it.currentSegment(coords);
+            if (type == PathIterator.SEG_MOVETO) {
+                cur = new ArrayList<>();
+                cur.add(new Point2D.Double(coords[0], coords[1]));
+            } else if (type == PathIterator.SEG_LINETO && cur != null) {
+                Point2D.Double pt = new Point2D.Double(coords[0], coords[1]);
+                if (cur.isEmpty() || cur.get(cur.size() - 1).distanceSq(pt) > 0.01) {
+                    cur.add(pt);
+                }
+            } else if (type == PathIterator.SEG_CLOSE && cur != null) {
+                if (cur.size() >= 3) {
+                    List<Point2D.Double> cleaned = simplifyClosedRing(cur, Math.max(0.4, tolPx * 0.35));
+                    if (cleaned.size() >= 3 && Math.abs(signedArea(cleaned)) > 1.0) {
+                        allRings.add(cleaned);
+                    }
+                }
+                cur = null;
+            }
+            it.next();
+        }
+        if (allRings.size() <= 1) return allRings;
+
+        // Keep only outer rings (same winding sign as the largest-area ring)
+        double maxAbsArea = 0;
+        double outerSign = 1.0;
+        for (List<Point2D.Double> r : allRings) {
+            double sa = signedArea(r);
+            if (Math.abs(sa) > maxAbsArea) {
+                maxAbsArea = Math.abs(sa);
+                outerSign = sa >= 0 ? 1.0 : -1.0;
+            }
+        }
+        List<List<Point2D.Double>> outerOnly = new ArrayList<>();
+        for (List<Point2D.Double> r : allRings) {
+            if (signedArea(r) * outerSign > 0) outerOnly.add(r);
+        }
+        return outerOnly;
+    }
+
+    private List<Point2D.Double> simplifyDouglasPeucker(List<Point2D.Double> pts, double eps) {
+        if (pts.size() <= 4) return pts;
+        double maxDist = 0;
+        int index = 0;
+        Point2D.Double a = pts.get(0);
+        Point2D.Double b = pts.get(pts.size() - 1);
+        for (int i = 1; i < pts.size() - 1; i++) {
+            double d = pointLineDist(pts.get(i), a, b);
+            if (d > maxDist) {
+                maxDist = d;
+                index = i;
+            }
+        }
+        if (maxDist > eps) {
+            List<Point2D.Double> left = simplifyDouglasPeucker(pts.subList(0, index + 1), eps);
+            List<Point2D.Double> right = simplifyDouglasPeucker(pts.subList(index, pts.size()), eps);
+            List<Point2D.Double> merged = new ArrayList<>(left.subList(0, left.size() - 1));
+            merged.addAll(right);
+            return merged;
+        }
+        return Arrays.asList(a, b);
+    }
+
+    private double pointLineDist(Point2D.Double p, Point2D.Double a, Point2D.Double b) {
+        double dx = b.x - a.x, dy = b.y - a.y;
+        double lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-9) return p.distance(a);
+        double t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+        double projX = a.x + t * dx, projY = a.y + t * dy;
+        return Math.hypot(p.x - projX, p.y - projY);
+    }
+
+    public static Path2D.Double toPath(List<Point2D.Double> pts) {
+        Path2D.Double p = new Path2D.Double();
+        if (pts.isEmpty()) return p;
+        p.moveTo(pts.get(0).x, pts.get(0).y);
+        for (int i = 1; i < pts.size(); i++) {
+            p.lineTo(pts.get(i).x, pts.get(i).y);
+        }
+        p.closePath();
+        return p;
+    }
+
+    public static double[] polyBounds(List<List<Point2D.Double>> polys) {
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
+        for (List<Point2D.Double> poly : polys) {
+            for (Point2D.Double p : poly) {
+                if (p.x < minX) minX = p.x;
+                if (p.y < minY) minY = p.y;
+                if (p.x > maxX) maxX = p.x;
+                if (p.y > maxY) maxY = p.y;
+            }
+        }
+        if (!Double.isFinite(minX)) return new double[]{0, 0, 0, 0};
+        return new double[]{minX, minY, maxX, maxY};
+    }
+
+    private int[] itemBounds(int w, int h, List<List<Point2D.Double>> polys) {
+        double minX = 0, minY = 0, maxX = w, maxY = h;
+        for (List<Point2D.Double> poly : polys) {
+            for (Point2D.Double p : poly) {
+                if (p.x < minX) minX = p.x;
+                if (p.y < minY) minY = p.y;
+                if (p.x > maxX) maxX = p.x;
+                if (p.y > maxY) maxY = p.y;
+            }
+        }
+        int padL = (int) Math.round(Math.max(0.0, -minX));
+        int padT = (int) Math.round(Math.max(0.0, -minY));
+        int effW = Math.max(1, (int) Math.ceil(maxX - minX));
+        int effH = Math.max(1, (int) Math.ceil(maxY - minY));
+        return new int[]{padL, padT, effW, effH};
+    }
+
+    private List<List<Point2D.Double>> scalePolys(List<List<Point2D.Double>> polys, double scale) {
+        List<List<Point2D.Double>> out = new ArrayList<>();
+        for (List<Point2D.Double> poly : polys) {
+            List<Point2D.Double> np = new ArrayList<>();
+            for (Point2D.Double p : poly) {
+                np.add(new Point2D.Double(p.x * scale, p.y * scale));
+            }
+            out.add(np);
+        }
+        return out;
+    }
+
+    private List<List<Point2D.Double>> translatePolys(List<List<Point2D.Double>> polys, double dx, double dy) {
+        List<List<Point2D.Double>> out = new ArrayList<>();
+        for (List<Point2D.Double> poly : polys) {
+            List<Point2D.Double> np = new ArrayList<>();
+            for (Point2D.Double p : poly) {
+                np.add(new Point2D.Double(p.x + dx, p.y + dy));
+            }
+            out.add(np);
+        }
+        return out;
+    }
+
+    private double[] resolvePageSizeMm(String pageSizeName, double[] customSizeMm) {
+        if (customSizeMm != null && customSizeMm.length == 2 && customSizeMm[0] > 0 && customSizeMm[1] > 0) {
+            return customSizeMm;
+        }
+        return PAGE_PRESETS.getOrDefault(pageSizeName, new double[]{210.0, 297.0});
+    }
+
+    public SheetPage buildSheetLayout(
+            BufferedImage img,
+            List<List<Point2D.Double>> offsetPolys,
+            String pageSizeName,
+            double[] customSizeMm,
+            double spacingMm,
+            double marginMm,
+            boolean drawRegMarks,
+            Integer maxStickers,
+            GridInfo gridOut
+    ) {
+        double[] sizeMm = resolvePageSizeMm(pageSizeName, customSizeMm);
+        int sheetW = (int) mmToPx(sizeMm[0], dpi);
+        int sheetH = (int) mmToPx(sizeMm[1], dpi);
+        int spacingPx = (int) mmToPx(spacingMm, dpi);
+        int marginPx = (int) mmToPx(marginMm, dpi);
+
+        int stkW = img.getWidth(), stkH = img.getHeight();
+        int[] b = itemBounds(stkW, stkH, offsetPolys);
+        int padL = b[0], padT = b[1], effW = b[2], effH = b[3];
+
+        int availW = Math.max(10, sheetW - 2 * marginPx);
+        int availH = Math.max(10, sheetH - 2 * marginPx);
+        if (effW > availW || effH > availH) {
+            double ratio = Math.min((double) availW / effW, (double) availH / effH);
+            stkW = Math.max(1, (int) (stkW * ratio));
+            stkH = Math.max(1, (int) (stkH * ratio));
+            img = resizeArtwork(img, pxToMm(stkW, dpi), null, null);
+            offsetPolys = scalePolys(offsetPolys, ratio);
+            b = itemBounds(stkW, stkH, offsetPolys);
+            padL = b[0]; padT = b[1]; effW = b[2]; effH = b[3];
+        }
+
+        int cols = Math.max(1, (availW + spacingPx) / (effW + spacingPx));
+        int rows = Math.max(1, (availH + spacingPx) / (effH + spacingPx));
+        int totalFit = cols * rows;
+        if (maxStickers != null && maxStickers > 0) {
+            totalFit = Math.min(totalFit, maxStickers);
+        }
+
+        List<Placement> placements = new ArrayList<>();
+        int count = 0;
+        for (int r = 0; r < rows && count < totalFit; r++) {
+            for (int c = 0; c < cols && count < totalFit; c++) {
+                int xPos = marginPx + c * (effW + spacingPx) + padL;
+                int yPos = marginPx + r * (effH + spacingPx) + padT;
+                placements.add(new Placement(img, offsetPolys, xPos, yPos));
+                count++;
+            }
+        }
+
+        if (gridOut != null) {
+            gridOut.cols = cols;
+            gridOut.rows = rows;
+            gridOut.count = count;
+            gridOut.stickerWMm = Math.round(pxToMm(stkW, dpi) * 10.0) / 10.0;
+            gridOut.stickerHMm = Math.round(pxToMm(stkH, dpi) * 10.0) / 10.0;
+        }
+        return composeManualSheet(placements, pageSizeName, customSizeMm, marginMm, drawRegMarks);
+    }
+
+    public List<Placement> computeAutoPlacements(
+            List<Item> items,
+            String pageSizeName,
+            double[] customSizeMm,
+            double spacingMm,
+            double marginMm
+    ) {
+        double[] sizeMm = resolvePageSizeMm(pageSizeName, customSizeMm);
+        int sheetW = (int) mmToPx(sizeMm[0], dpi);
+        int sheetH = (int) mmToPx(sizeMm[1], dpi);
+        int spacingPx = (int) mmToPx(spacingMm, dpi);
+        int marginPx = (int) mmToPx(marginMm, dpi);
+
+        int curX = marginPx, curY = marginPx, rowMaxH = 0;
+        int maxW = Math.max(10, sheetW - 2 * marginPx);
+        int maxH = Math.max(10, sheetH - 2 * marginPx);
+        List<Placement> placements = new ArrayList<>();
+
+        for (Item item : items) {
+            BufferedImage img = item.img;
+            List<List<Point2D.Double>> polys = item.polys;
+            int w = img.getWidth(), h = img.getHeight();
+            int[] b = itemBounds(w, h, polys);
+            int padL = b[0], padT = b[1], effW = b[2], effH = b[3];
+
+            if (effW > maxW || effH > maxH) {
+                double ratio = Math.min((double) maxW / effW, (double) maxH / effH);
+                w = Math.max(1, (int) (w * ratio));
+                img = resizeArtwork(img, pxToMm(w, dpi), null, null);
+                polys = scalePolys(polys, ratio);
+                b = itemBounds(img.getWidth(), img.getHeight(), polys);
+                padL = b[0]; padT = b[1]; effW = b[2]; effH = b[3];
+            }
+
+            if (curX + effW > sheetW - marginPx) {
+                curX = marginPx;
+                curY += rowMaxH + spacingPx;
+                rowMaxH = 0;
+            }
+            if (curY + effH > sheetH - marginPx) {
+                break;
+            }
+
+            placements.add(new Placement(img, polys, curX + padL, curY + padT));
+            curX += effW + spacingPx;
+            rowMaxH = Math.max(rowMaxH, effH);
+        }
+        return placements;
+    }
+
+    public SheetPage composeManualSheet(
+            List<Placement> placements,
+            String pageSizeName,
+            double[] customSizeMm,
+            double marginMm,
+            boolean drawRegMarks
+    ) {
+        double[] sizeMm = resolvePageSizeMm(pageSizeName, customSizeMm);
+        int sheetW = (int) mmToPx(sizeMm[0], dpi);
+        int sheetH = (int) mmToPx(sizeMm[1], dpi);
+        int marginPx = (int) mmToPx(marginMm, dpi);
+
+        BufferedImage sheetImg = new BufferedImage(sheetW, sheetH, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = sheetImg.createGraphics();
+        List<List<Point2D.Double>> sheetPolys = new ArrayList<>();
+
+        for (Placement p : placements) {
+            g.drawImage(p.img, p.x, p.y, null);
+            sheetPolys.addAll(translatePolys(p.polys, p.x, p.y));
+        }
+
+        if (drawRegMarks) {
+            int armLen = (int) mmToPx(10, dpi);
+            int thick = Math.max(2, (int) mmToPx(1, dpi));
+            int off = marginPx / 2;
+            g.setColor(Color.BLACK);
+            g.setStroke(new BasicStroke(thick));
+            int[][] corners = {{off, off}, {sheetW - off, off}, {off, sheetH - off}, {sheetW - off, sheetH - off}};
+            for (int[] c : corners) {
+                int dx = c[0] < sheetW / 2 ? 1 : -1;
+                int dy = c[1] < sheetH / 2 ? 1 : -1;
+                g.drawLine(c[0], c[1], c[0] + dx * armLen, c[1]);
+                g.drawLine(c[0], c[1], c[0], c[1] + dy * armLen);
+            }
+        }
+        g.dispose();
+        return new SheetPage(sheetImg, sheetPolys, sheetW, sheetH, placements.size());
+    }
+
+    public List<SheetPage> buildMultiGraphicSheets(
+            List<Item> items,
+            String pageSizeName,
+            double[] customSizeMm,
+            double spacingMm,
+            double marginMm,
+            boolean drawRegMarks
+    ) {
+        List<SheetPage> pages = new ArrayList<>();
+        List<Item> remaining = new ArrayList<>(items);
+        while (!remaining.isEmpty()) {
+            List<Placement> placements = computeAutoPlacements(remaining, pageSizeName, customSizeMm, spacingMm, marginMm);
+            SheetPage page = composeManualSheet(placements, pageSizeName, customSizeMm, marginMm, drawRegMarks);
+            pages.add(page);
+            if (placements.isEmpty()) break;
+            remaining = remaining.subList(placements.size(), remaining.size());
+        }
+        return pages;
+    }
+
+    public BufferedImage renderPreview(BufferedImage sheetImg, List<List<Point2D.Double>> polys) {
+        int w = sheetImg.getWidth(), h = sheetImg.getHeight();
+        BufferedImage preview = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = preview.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, w, h);
+        g.drawImage(sheetImg, 0, 0, null);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new Color(236, 72, 153));
+        g.setStroke(new BasicStroke(Math.max(2.0f, (float) mmToPx(0.35, dpi))));
+        for (List<Point2D.Double> poly : polys) {
+            g.draw(toPath(poly));
+        }
+        g.dispose();
+        return preview;
+    }
+
+    public BufferedImage enhanceImage(
+            BufferedImage src,
+            double deblurAmount,
+            double denoiseAmount,
+            double contrastBoost,
+            double upscaleFactor,
+            boolean edgeSharpen,
+            boolean alphaCleanup
+    ) {
+        int nw = Math.max(1, (int) Math.round(src.getWidth() * Math.max(1.0, upscaleFactor)));
+        int nh = Math.max(1, (int) Math.round(src.getHeight() * Math.max(1.0, upscaleFactor)));
+        BufferedImage up = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = up.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.drawImage(src, 0, 0, nw, nh, null);
+        g.dispose();
+
+        // Simple contrast & unsharp boost
+        BufferedImage out = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
+        double gain = 1.0 + Math.max(0.0, deblurAmount) * 0.35 + (edgeSharpen ? 0.2 : 0.0);
+        for (int y = 0; y < nh; y++) {
+            for (int x = 0; x < nw; x++) {
+                int argb = up.getRGB(x, y);
+                int a = (argb >>> 24) & 0xFF;
+                if (alphaCleanup) {
+                    a = a < 24 ? 0 : (a > 230 ? 255 : a);
+                }
+                int r = (argb >>> 16) & 0xFF;
+                int gr = (argb >>> 8) & 0xFF;
+                int b = argb & 0xFF;
+                r = clamp255((int) ((r - 128) * contrastBoost + 128));
+                gr = clamp255((int) ((gr - 128) * contrastBoost + 128));
+                b = clamp255((int) ((b - 128) * contrastBoost + 128));
+                if (gain > 1.05 && x > 0 && y > 0 && x < nw - 1 && y < nh - 1) {
+                    int avgR = ((((up.getRGB(x - 1, y) >>> 16) & 0xFF) + ((up.getRGB(x + 1, y) >>> 16) & 0xFF)
+                            + ((up.getRGB(x, y - 1) >>> 16) & 0xFF) + ((up.getRGB(x, y + 1) >>> 16) & 0xFF)) / 4);
+                    r = clamp255((int) (r + (r - avgR) * (gain - 1.0)));
+                }
+                out.setRGB(x, y, (a << 24) | (r << 16) | (gr << 8) | b);
+            }
+        }
+        return out;
+    }
+
+    private static int clamp255(int v) {
+        return v < 0 ? 0 : Math.min(255, v);
+    }
+
+    public void exportDxf(List<List<Point2D.Double>> polys, int pageHeightPx, File outFile) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        sb.append("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n");
+        sb.append("0\nSECTION\n2\nENTITIES\n");
+        for (List<Point2D.Double> poly : polys) {
+            if (poly.size() < 2) continue;
+            sb.append("0\nLWPOLYLINE\n8\nCUTLINE\n90\n").append(poly.size()).append("\n70\n1\n");
+            for (Point2D.Double p : poly) {
+                double xMm = pxToMm(p.x, dpi);
+                double yMm = pxToMm(pageHeightPx - p.y, dpi);
+                sb.append("10\n").append(String.format(Locale.US, "%.4f", xMm)).append("\n");
+                sb.append("20\n").append(String.format(Locale.US, "%.4f", yMm)).append("\n");
+            }
+        }
+        sb.append("0\nENDSEC\n0\nEOF\n");
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(sb.toString().getBytes(StandardCharsets.US_ASCII));
+        }
+    }
+
+    public void exportSvg(int widthPx, int heightPx, List<List<Point2D.Double>> polys, File outFile, BufferedImage embedImage) throws IOException {
+        double wMm = pxToMm(widthPx, dpi);
+        double hMm = pxToMm(heightPx, dpi);
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(Locale.US,
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" " +
+                "width=\"%.2fmm\" height=\"%.2fmm\" viewBox=\"0 0 %.2f %.2f\">\n",
+                wMm, hMm, wMm, hMm));
+        if (embedImage != null) {
+            ByteArrayOutputStream pngBuf = new ByteArrayOutputStream();
+            ImageIO.write(embedImage, "PNG", pngBuf);
+            String b64 = Base64.getEncoder().encodeToString(pngBuf.toByteArray());
+            sb.append(String.format(Locale.US,
+                    "  <image x=\"0\" y=\"0\" width=\"%.2f\" height=\"%.2f\" xlink:href=\"data:image/png;base64,%s\"/>\n",
+                    wMm, hMm, b64));
+        }
+        for (List<Point2D.Double> poly : polys) {
+            sb.append("  <polygon fill=\"none\" stroke=\"#ff0080\" stroke-width=\"0.25\" points=\"");
+            for (int i = 0; i < poly.size(); i++) {
+                if (i > 0) sb.append(" ");
+                sb.append(String.format(Locale.US, "%.3f,%.3f", pxToMm(poly.get(i).x, dpi), pxToMm(poly.get(i).y, dpi)));
+            }
+            sb.append("\"/>\n");
+        }
+        sb.append("</svg>\n");
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    public void exportPngPreview(BufferedImage preview, File outFile) throws IOException {
+        ImageIO.write(preview, "PNG", outFile);
+    }
+
+    public Map<String, File> exportMultipagePdfPackage(List<SheetPage> pages, File outputDir, String filePrefix) throws IOException {
+        File combined = new File(outputDir, filePrefix + "_print_and_cut.pdf");
+        File artwork  = new File(outputDir, filePrefix + "_artwork_only.pdf");
+        File cutlines = new File(outputDir, filePrefix + "_cutlines_only.pdf");
+
+        writePdf(pages, artwork, true, false);
+        writePdf(pages, cutlines, false, true);
+        writePdf(pages, combined, true, true);
+
+        Map<String, File> res = new LinkedHashMap<>();
+        res.put("combined_pdf", combined);
+        res.put("artwork_pdf", artwork);
+        res.put("cutlines_pdf", cutlines);
+        return res;
+    }
+
+    private void writePdf(List<SheetPage> pages, File outFile, boolean includeArt, boolean includeCuts) throws IOException {
+        // Minimal, standards-compliant PDF 1.4 writer with FlateDecode RGB image XObjects and vector cutlines
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        List<Integer> offsets = new ArrayList<>();
+        pdf.write("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n".getBytes(StandardCharsets.ISO_8859_1));
+
+        int objNum = 1;
+        int catalogId = objNum++;
+        int pagesId = objNum++;
+        List<Integer> pageIds = new ArrayList<>();
+        List<byte[]> extraObjects = new ArrayList<>();
+
+        for (SheetPage page : pages) {
+            double wPt = pxToMm(page.widthPx, dpi) * 72.0 / 25.4;
+            double hPt = pxToMm(page.heightPx, dpi) * 72.0 / 25.4;
+            StringBuilder content = new StringBuilder();
+            String imgRes = "";
+
+            if (includeArt) {
+                int imgId = objNum++;
+                int iw = page.sheetImg.getWidth(), ih = page.sheetImg.getHeight();
+                ByteArrayOutputStream rawRgb = new ByteArrayOutputStream(iw * ih * 3);
+                for (int y = 0; y < ih; y++) {
+                    for (int x = 0; x < iw; x++) {
+                        int argb = page.sheetImg.getRGB(x, y);
+                        int a = (argb >>> 24) & 0xFF;
+                        int r = (argb >>> 16) & 0xFF;
+                        int gr = (argb >>> 8) & 0xFF;
+                        int b = argb & 0xFF;
+                        // Composite over white
+                        r = (r * a + 255 * (255 - a)) / 255;
+                        gr = (gr * a + 255 * (255 - a)) / 255;
+                        b = (b * a + 255 * (255 - a)) / 255;
+                        rawRgb.write(r);
+                        rawRgb.write(gr);
+                        rawRgb.write(b);
+                    }
+                }
+                ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+                try (DeflaterOutputStream dos = new DeflaterOutputStream(compressed)) {
+                    dos.write(rawRgb.toByteArray());
+                }
+                byte[] compBytes = compressed.toByteArray();
+                ByteArrayOutputStream imgObj = new ByteArrayOutputStream();
+                String hdr = String.format(Locale.US,
+                        "%d 0 obj\n<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n",
+                        imgId, iw, ih, compBytes.length);
+                imgObj.write(hdr.getBytes(StandardCharsets.ISO_8859_1));
+                imgObj.write(compBytes);
+                imgObj.write("\nendstream\nendobj\n".getBytes(StandardCharsets.ISO_8859_1));
+                extraObjects.add(imgObj.toByteArray());
+                imgRes = String.format(Locale.US, "/XObject << /Im0 %d 0 R >>", imgId);
+                content.append(String.format(Locale.US, "q %.3f 0 0 %.3f 0 0 cm /Im0 Do Q\n", wPt, hPt));
+            }
+
+            if (includeCuts) {
+                content.append("1.0 0.0 0.5 RG 0.75 w\n");
+                for (List<Point2D.Double> poly : page.sheetPolys) {
+                    if (poly.size() < 2) continue;
+                    for (int i = 0; i < poly.size(); i++) {
+                        double xPt = pxToMm(poly.get(i).x, dpi) * 72.0 / 25.4;
+                        double yPt = hPt - (pxToMm(poly.get(i).y, dpi) * 72.0 / 25.4);
+                        content.append(String.format(Locale.US, "%.3f %.3f %s\n", xPt, yPt, i == 0 ? "m" : "l"));
+                    }
+                    content.append("h S\n");
+                }
+            }
+
+            byte[] contentBytes = content.toString().getBytes(StandardCharsets.ISO_8859_1);
+            int contentId = objNum++;
+            String cObj = String.format(Locale.US,
+                    "%d 0 obj\n<< /Length %d >>\nstream\n%s\nendstream\nendobj\n",
+                    contentId, contentBytes.length, content.toString());
+            extraObjects.add(cObj.getBytes(StandardCharsets.ISO_8859_1));
+
+            int pageId = objNum++;
+            pageIds.add(pageId);
+            String pObj = String.format(Locale.US,
+                    "%d 0 obj\n<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %.3f %.3f] /Resources << %s >> /Contents %d 0 R >>\nendobj\n",
+                    pageId, pagesId, wPt, hPt, imgRes, contentId);
+            extraObjects.add(pObj.getBytes(StandardCharsets.ISO_8859_1));
+        }
+
+        StringBuilder kids = new StringBuilder();
+        for (int pid : pageIds) kids.append(pid).append(" 0 R ");
+
+        List<byte[]> allObjs = new ArrayList<>();
+        allObjs.add(String.format(Locale.US, "%d 0 obj\n<< /Type /Catalog /Pages %d 0 R >>\nendobj\n", catalogId, pagesId).getBytes(StandardCharsets.ISO_8859_1));
+        allObjs.add(String.format(Locale.US, "%d 0 obj\n<< /Type /Pages /Kids [%s] /Count %d >>\nendobj\n", pagesId, kids.toString().trim(), pageIds.size()).getBytes(StandardCharsets.ISO_8859_1));
+        allObjs.addAll(extraObjects);
+
+        // Sort objects by their object number so xref table matches 1..N
+        allObjs.sort(Comparator.comparingInt(b -> {
+            String s = new String(b, 0, Math.min(20, b.length), StandardCharsets.ISO_8859_1);
+            return Integer.parseInt(s.split(" ")[0]);
+        }));
+
+        for (byte[] obj : allObjs) {
+            offsets.add(pdf.size());
+            pdf.write(obj);
+        }
+
+        int xrefPos = pdf.size();
+        StringBuilder xref = new StringBuilder();
+        xref.append(String.format(Locale.US, "xref\n0 %d\n0000000000 65535 f \n", allObjs.size() + 1));
+        for (int off : offsets) {
+            xref.append(String.format(Locale.US, "%010d 00000 n \n", off));
+        }
+        xref.append(String.format(Locale.US, "trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n",
+                allObjs.size() + 1, catalogId, xrefPos));
+        pdf.write(xref.toString().getBytes(StandardCharsets.ISO_8859_1));
+
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(pdf.toByteArray());
+        }
+    }
+}
