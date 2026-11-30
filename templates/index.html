@@ -1,87 +1,92 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sticker Studio Pro — Cutline & Plotter Sheet Generator</title>
-    <meta name="description" content="Professional sticker cutline generator. Upload PNG, JPG or PDF artwork and generate DXF, SVG, and PDF cutlines for vinyl plotters and die-cutting machines.">
-    <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <!-- FontAwesome icons -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <title>Sticker Studio Pro — Die-Cut Contour &amp; Plotter Sheet Generator</title>
+    <meta name="description"
+        content="Professional sticker cutline generator. Upload PNG, JPG or PDF artwork and generate DXF, SVG, and PDF cutlines for vinyl plotters and die-cutting machines.">
+    <meta name="theme-color" content="#0f172a">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="dark-theme">
+
+<body>
     <div class="app-container">
-        <!-- Top Navigation Header -->
+        <!-- ═══════════════════ Top Navigation Header ═══════════════════ -->
         <header class="app-header">
             <div class="brand">
-                <i class="fa-solid fa-scissors brand-icon"></i>
+                <div class="brand-icon" aria-hidden="true">✂</div>
                 <div class="brand-text">
                     <h1>Sticker Studio Pro</h1>
-                    <span class="badge">Contour &amp; Plotter Engine</span>
+                    <span class="badge">Die-Cut Contour &amp; Plotter Engine</span>
                 </div>
             </div>
-            <div class="header-actions">
-                <button class="btn btn-warning" id="btnOpenEnhancer" title="Unblur and sharpen image to HD clear quality">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i> Image Enhancer (Unblur)
+            <nav class="header-actions">
+                <button class="btn btn-glass" id="btnRemoveBg" title="Remove solid/white background (Pro)">
+                    🪄 BG Remover (Pro)
                 </button>
-                <button class="btn btn-secondary" id="btnSampleLoad" title="Load sample image from workspace  [S]">
-                    <i class="fa-solid fa-folder-open"></i> Samples
+                <button class="btn btn-glass" id="btnOpenEnhancer" title="Unblur and sharpen image to HD quality (Pro)">
+                    ✨ Enhancer (Pro)
                 </button>
-                <label for="fileInput" class="btn btn-primary" title="Open image or PDF  [Ctrl+O]">
-                    <i class="fa-solid fa-cloud-arrow-up"></i> Upload Graphic / PDF
+                <button class="btn btn-glass" id="btnSampleLoad" title="Load sample image from workspace">
+                    📂 Samples
+                </button>
+                <label for="fileInput" class="btn btn-primary" title="Open image or PDF [Ctrl+O]">
+                    ⬆ Upload Graphic
                 </label>
-                <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.webp,.pdf" multiple hidden>
-            </div>
+                <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.webp,.bmp" multiple hidden>
+                <button class="btn btn-license" id="btnLicense" title="License activation">
+                    🔑 Trial
+                </button>
+            </nav>
         </header>
 
-        <!-- Main Studio Workspace -->
+        <!-- ═══════════════════ Main Studio Workspace ═══════════════════ -->
         <main class="studio-body">
-            <!-- Left Sidebar Controls -->
+            <!-- ─── Left Sidebar Controls ─── -->
             <aside class="sidebar">
-                <div class="tabs">
-                    <button class="tab-btn active" data-tab="tabContour"><i class="fa-solid fa-draw-polygon"></i> Contour</button>
-                    <button class="tab-btn" data-tab="tabSheet"><i class="fa-solid fa-table-cells"></i> Sheet</button>
-                    <button class="tab-btn" data-tab="tabExport"><i class="fa-solid fa-download"></i> Export</button>
+                <div class="tabs" role="tablist">
+                    <button class="tab-btn active" data-tab="tabContour" role="tab" aria-selected="true">🔍
+                        Contour</button>
+                    <button class="tab-btn" data-tab="tabSheet" role="tab">📄 Sheet</button>
+                    <button class="tab-btn" data-tab="tabExport" role="tab">💾 Export</button>
                 </div>
 
-                <!-- ── Tab: Contour Settings ─────────────────────────────── -->
-                <div class="tab-content active" id="tabContour">
-                    <div class="control-group">
-                        <label class="section-title"><i class="fa-solid fa-sliders"></i> Cutline Margin &amp; Offset</label>
+                <!-- ── Tab: Contour Settings ── -->
+                <div class="tab-content active" id="tabContour" role="tabpanel">
+                    <section class="control-group">
+                        <h3 class="section-title">✂️ Cutline Margin &amp; Offset</h3>
                         <div class="slider-box">
                             <div class="slider-header">
-                                <span>Offset Distance (Kiss-Cut)</span>
-                                <span class="val-display" id="lblOffset">2.0 mm</span>
+                                <span>Offset Distance</span>
+                                <output class="val-display" id="lblOffset">2.0 mm</output>
                             </div>
                             <input type="range" id="paramOffset" min="0" max="15" step="0.5" value="2.0">
-                            <small class="help-text">0 mm = Die-cut edge &nbsp;|&nbsp; &gt;0 mm = White border outline</small>
+                            <small class="help-text">0 mm = Die-cut edge &nbsp;|&nbsp; &gt;0 mm = White border</small>
                         </div>
 
                         <div class="slider-box">
                             <div class="slider-header">
                                 <span>Contour Smoothness</span>
-                                <span class="val-display" id="lblSmooth">0.2 mm</span>
+                                <output class="val-display" id="lblSmooth">0.2 mm</output>
                             </div>
                             <input type="range" id="paramSmooth" min="0" max="2" step="0.1" value="0.2">
                         </div>
 
                         <div class="form-row">
-                            <label>Corner Join Style</label>
+                            <label for="paramJoinStyle">Corner Join Style</label>
                             <select id="paramJoinStyle">
                                 <option value="round" selected>Round Corners</option>
                                 <option value="mitre">Sharp Mitre</option>
                             </select>
                         </div>
-                    </div>
+                    </section>
 
-                    <div class="control-group">
-                        <label class="section-title"><i class="fa-solid fa-wand-magic-sparkles"></i> Boundary Detection</label>
+                    <section class="control-group">
+                        <h3 class="section-title">🔮 Boundary Detection</h3>
                         <div class="form-row">
-                            <label>Detection Mode</label>
+                            <label for="paramDetectionMode">Detection Mode</label>
                             <select id="paramDetectionMode">
                                 <option value="auto" selected>Auto (Alpha / Brightness)</option>
                                 <option value="alpha">Alpha Channel (PNG)</option>
@@ -92,7 +97,7 @@
                         <div class="slider-box">
                             <div class="slider-header">
                                 <span>Alpha Threshold</span>
-                                <span class="val-display" id="lblAlpha">10</span>
+                                <output class="val-display" id="lblAlpha">10</output>
                             </div>
                             <input type="range" id="paramAlphaThresh" min="1" max="250" value="10">
                         </div>
@@ -100,104 +105,123 @@
                         <div class="slider-box">
                             <div class="slider-header">
                                 <span>Background Cutoff</span>
-                                <span class="val-display" id="lblBg">240</span>
+                                <output class="val-display" id="lblBg">240</output>
                             </div>
                             <input type="range" id="paramBgThresh" min="150" max="255" value="240">
                         </div>
 
-                        <div class="checkbox-row">
+                        <label class="checkbox-row">
                             <input type="checkbox" id="paramFillHoles" checked>
-                            <label for="paramFillHoles">Fill internal holes / cutouts</label>
-                        </div>
-                    </div>
+                            <span>Fill internal holes / cutouts</span>
+                        </label>
+                    </section>
 
-                    <div class="control-group">
-                        <label class="section-title"><i class="fa-solid fa-up-right-and-down-left-from-center"></i> Sticker Size &amp; Scale</label>
+                    <section class="control-group">
+                        <h3 class="section-title">📐 Sticker Size &amp; Rotation</h3>
                         <div class="slider-box">
                             <div class="slider-header">
                                 <span>Artwork Scale</span>
-                                <span class="val-display" id="lblScale">100 %</span>
+                                <output class="val-display" id="lblScale">100 %</output>
                             </div>
                             <input type="range" id="paramScale" min="10" max="400" step="5" value="100">
-                            <small class="help-text">Adjust individual sticker physical dimensions</small>
+                            <small class="help-text">Adjust physical dimensions of each sticker</small>
                         </div>
-                    </div>
-
-                    <div class="control-group">
-                        <label class="section-title"><i class="fa-solid fa-print"></i> Print Quality &amp; Bleed</label>
                         <div class="form-row">
-                            <label>Print Resolution (DPI)</label>
+                            <label for="paramRotation">Rotation (Free &amp; Pro)</label>
+                            <select id="paramRotation">
+                                <option value="0" selected>0° (Original)</option>
+                                <option value="90">90° Clockwise</option>
+                                <option value="180">180°</option>
+                                <option value="270">270° Clockwise</option>
+                            </select>
+                        </div>
+                        <label class="checkbox-row">
+                            <input type="checkbox" id="paramFlipH">
+                            <span>Reflect / Mirror Horizontally (↔)</span>
+                        </label>
+                        <label class="checkbox-row">
+                            <input type="checkbox" id="paramFlipV">
+                            <span>Reflect / Mirror Vertically (↕)</span>
+                        </label>
+                    </section>
+
+                    <section class="control-group">
+                        <h3 class="section-title">🖨️ Print Quality &amp; Bleed</h3>
+                        <div class="form-row">
+                            <label for="paramDpi">Print Resolution</label>
                             <select id="paramDpi">
-                                <option value="300" selected>300 DPI (Print Standard)</option>
-                                <option value="600">600 DPI (Ultra Precision)</option>
-                                <option value="150">150 DPI (Fast Draft)</option>
+                                <option value="300" selected>300 DPI (Standard)</option>
+                                <option value="600">600 DPI (Ultra)</option>
+                                <option value="150">150 DPI (Draft)</option>
                             </select>
                         </div>
 
                         <div class="slider-box">
                             <div class="slider-header">
-                                <span>Artwork Bleed Margin</span>
-                                <span class="val-display" id="lblBleed">0.0 mm</span>
+                                <span>Artwork Bleed</span>
+                                <output class="val-display" id="lblBleed">0.0 mm</output>
                             </div>
                             <input type="range" id="paramBleed" min="0" max="5" step="0.5" value="0">
                             <small class="help-text">Extends artwork color outward to prevent white cut edges</small>
                         </div>
-                    </div>
+                    </section>
                 </div>
 
-                <!-- ── Tab: Sheet Layout ─────────────────────────────────── -->
-                <div class="tab-content" id="tabSheet">
-                    <div class="control-group">
-                        <label class="section-title"><i class="fa-solid fa-ruler-combined"></i> Paper &amp; Print Grid</label>
+                <!-- ── Tab: Sheet Layout ── -->
+                <div class="tab-content" id="tabSheet" role="tabpanel">
+                    <section class="control-group">
+                        <h3 class="section-title">📏 Paper &amp; Print Grid</h3>
 
-                        <div class="checkbox-row highlight">
+                        <label class="checkbox-row highlight">
                             <input type="checkbox" id="paramSheetMode" checked>
-                            <label for="paramSheetMode">Enable Sticker Sheet Grid Mode</label>
-                        </div>
+                            <span>Pack onto Print &amp; Cut Sheet</span>
+                        </label>
 
                         <div class="form-row">
-                            <label>Paper Size Preset</label>
+                            <label for="paramPagePreset">Paper Size</label>
                             <select id="paramPagePreset">
                                 <option value="A4" selected>A4 (210 × 297 mm)</option>
                                 <option value="A3">A3 (297 × 420 mm)</option>
                                 <option value="A3+">A3+ (329 × 483 mm)</option>
-                                <option value="Letter">Letter (216 × 279 mm / 8.5" × 11")</option>
-                                <option value="Tabloid">Tabloid (279 × 432 mm / 11" × 17")</option>
-                                <option value="12x12">12" × 12" Vinyl Roll (305 × 305 mm)</option>
-                                <option value="12x18">12" × 18" Print Sheet (305 × 457 mm)</option>
-                                <option value="13x19">13" × 19" Super B (330 × 483 mm)</option>
+                                <option value="Letter">Letter (8.5" × 11")</option>
+                                <option value="Tabloid">Tabloid (11" × 17")</option>
+                                <option value="12x12">12" × 12" Vinyl Roll</option>
+                                <option value="12x18">12" × 18" Print Sheet</option>
+                                <option value="13x19">13" × 19" Super B</option>
                                 <option value="Custom">Custom Dimensions…</option>
                             </select>
                         </div>
 
-                        <div class="custom-dims" id="customDimsBox" style="display: none;">
+                        <div class="custom-dims" id="customDimsBox" hidden>
                             <div class="form-row">
-                                <label>Units</label>
+                                <label for="paramCustomUnit">Units</label>
                                 <select id="paramCustomUnit">
-                                    <option value="in" selected>Inches (in)</option>
-                                    <option value="mm">Millimeters (mm)</option>
+                                    <option value="in" selected>Inches</option>
+                                    <option value="mm">Millimeters</option>
                                 </select>
                             </div>
-                            <div class="form-row">
-                                <label id="lblCustomW">Width (in)</label>
-                                <input type="number" id="paramCustomW" value="12" min="1" max="1000" step="0.1">
-                            </div>
-                            <div class="form-row">
-                                <label id="lblCustomH">Height (in)</label>
-                                <input type="number" id="paramCustomH" value="18" min="1" max="1000" step="0.1">
+                            <div class="dims-row">
+                                <div class="form-row">
+                                    <label id="lblCustomW">W (in)</label>
+                                    <input type="number" id="paramCustomW" value="12" min="1" max="1000" step="0.1">
+                                </div>
+                                <div class="form-row">
+                                    <label id="lblCustomH">H (in)</label>
+                                    <input type="number" id="paramCustomH" value="18" min="1" max="1000" step="0.1">
+                                </div>
                             </div>
                             <div class="quick-preset-btns">
-                                <button type="button" class="btn-xs" id="preset12x18">12"×18"</button>
-                                <button type="button" class="btn-xs" id="preset12x12">12"×12"</button>
-                                <button type="button" class="btn-xs" id="presetA4">A4</button>
-                                <button type="button" class="btn-xs" id="presetA3">A3</button>
+                                <button type="button" class="btn-chip" id="preset12x18">12×18"</button>
+                                <button type="button" class="btn-chip" id="preset12x12">12×12"</button>
+                                <button type="button" class="btn-chip" id="presetA4">A4</button>
+                                <button type="button" class="btn-chip" id="presetA3">A3</button>
                             </div>
                         </div>
 
                         <div class="slider-box">
                             <div class="slider-header">
-                                <span>Sticker Spacing (Gap)</span>
-                                <span class="val-display" id="lblSpacing">5.0 mm</span>
+                                <span>Sticker Spacing</span>
+                                <output class="val-display" id="lblSpacing">5.0 mm</output>
                             </div>
                             <input type="range" id="paramSpacing" min="1" max="20" step="0.5" value="5.0">
                         </div>
@@ -205,73 +229,73 @@
                         <div class="slider-box">
                             <div class="slider-header">
                                 <span>Sheet Margin</span>
-                                <span class="val-display" id="lblMargin">10.0 mm</span>
+                                <output class="val-display" id="lblMargin">10.0 mm</output>
                             </div>
                             <input type="range" id="paramMargin" min="5" max="30" step="1" value="10.0">
                         </div>
 
                         <div class="slider-box">
                             <div class="slider-header">
-                                <span>Max Stickers Per Sheet</span>
-                                <span class="val-display" id="lblMaxStk">0 (all)</span>
+                                <span>Max Stickers</span>
+                                <output class="val-display" id="lblMaxStk">0 (all)</output>
                             </div>
                             <input type="range" id="paramMaxStk" min="0" max="100" step="1" value="0">
-                            <small class="help-text">0 = fill entire sheet automatically</small>
+                            <small class="help-text">0 = fill entire sheet</small>
                         </div>
 
-                        <div class="checkbox-row">
+                        <label class="checkbox-row">
                             <input type="checkbox" id="paramRegMarks" checked>
-                            <label for="paramRegMarks">Plotter Optical Registration Marks (L-Marks)</label>
-                        </div>
-                    </div>
+                            <span>Plotter Registration Marks</span>
+                        </label>
+                    </section>
                 </div>
 
-                <!-- ── Tab: Export ───────────────────────────────────────── -->
-                <div class="tab-content" id="tabExport">
-                    <div class="control-group">
-                        <label class="section-title"><i class="fa-solid fa-download"></i> Export Cutlines &amp; Sheets</label>
+                <!-- ── Tab: Export ── -->
+                <div class="tab-content" id="tabExport" role="tabpanel">
+                    <section class="control-group">
+                        <h3 class="section-title">💾 Export Cutlines &amp; Sheets</h3>
 
                         <div class="export-grid">
-                            <button class="export-btn dxf" id="btnExportDXF" title="AutoCAD DXF for vinyl plotters">
-                                <i class="fa-solid fa-file-code"></i>
-                                <span>AutoCAD DXF</span>
+                            <button class="export-card" id="btnExportDXF" title="AutoCAD DXF for vinyl plotters">
+                                <span class="export-icon dxf">📐</span>
+                                <strong>DXF</strong>
                                 <small>Vinyl Plotter</small>
                             </button>
-                            <button class="export-btn svg" id="btnExportSVG" title="Vector SVG with embedded artwork">
-                                <i class="fa-solid fa-vector-square"></i>
-                                <span>Scalable SVG</span>
+                            <button class="export-card" id="btnExportSVG" title="Vector SVG with embedded artwork">
+                                <span class="export-icon svg">🔷</span>
+                                <strong>SVG</strong>
                                 <small>Vector Layer</small>
                             </button>
-                            <button class="export-btn pdf" id="btnExportPdfCombined" title="Combined print &amp; cut PDF">
-                                <i class="fa-solid fa-file-pdf"></i>
-                                <span>Print &amp; Cut PDF</span>
-                                <small>Full Sheet</small>
+                            <button class="export-card" id="btnExportPdfCombined" title="Combined print &amp; cut PDF">
+                                <span class="export-icon pdf">📄</span>
+                                <strong>Print+Cut</strong>
+                                <small>Full PDF</small>
                             </button>
-                            <button class="export-btn pdf-cut" id="btnExportPdfCutlines" title="Cutlines only for plotter">
-                                <i class="fa-solid fa-scissors"></i>
-                                <span>Cutlines Only</span>
-                                <small>Plotter Vector PDF</small>
+                            <button class="export-card" id="btnExportPdfCutlines" title="Cutlines only PDF for plotter">
+                                <span class="export-icon cut">✂️</span>
+                                <strong>Cutlines</strong>
+                                <small>Plotter PDF</small>
                             </button>
-                            <button class="export-btn pdf-art" id="btnExportPdfArtwork" title="Clean artwork PDF for printing">
-                                <i class="fa-solid fa-palette"></i>
-                                <span>Artwork Only</span>
+                            <button class="export-card" id="btnExportPdfArtwork" title="Artwork only PDF for printing">
+                                <span class="export-icon art">🎨</span>
+                                <strong>Artwork</strong>
                                 <small>Print PDF</small>
                             </button>
-                            <button class="export-btn png" id="btnExportPng" title="Save preview as PNG image">
-                                <i class="fa-solid fa-image"></i>
-                                <span>Preview PNG</span>
-                                <small>Raster Preview</small>
+                            <button class="export-card" id="btnExportPng" title="Save preview as PNG">
+                                <span class="export-icon png">🖼️</span>
+                                <strong>PNG</strong>
+                                <small>Preview</small>
                             </button>
                         </div>
 
-                        <button class="btn btn-success btn-block" id="btnExportZip">
-                            <i class="fa-solid fa-file-zipper"></i> Download All Formats (.ZIP)
+                        <button class="btn btn-export-all" id="btnExportZip">
+                            📦 Download All Formats (.ZIP)
                         </button>
-                    </div>
+                    </section>
 
                     <!-- Stats panel -->
-                    <div class="stats-panel" id="statsPanel" style="display:none;">
-                        <label class="section-title"><i class="fa-solid fa-chart-bar"></i> Sheet Statistics</label>
+                    <section class="stats-panel" id="statsPanel" hidden>
+                        <h3 class="section-title">📊 Sheet Statistics</h3>
                         <div class="stats-grid">
                             <div class="stat-item">
                                 <span class="stat-label">Cutlines</span>
@@ -286,51 +310,51 @@
                                 <span class="stat-value" id="statSticker">—</span>
                             </div>
                             <div class="stat-item">
-                                <span class="stat-label">Grid Layout</span>
+                                <span class="stat-label">Layout</span>
                                 <span class="stat-value" id="statGrid">—</span>
                             </div>
                         </div>
-                    </div>
+                    </section>
                 </div>
             </aside>
 
-            <!-- Center Canvas Viewport -->
+            <!-- ─── Center Canvas Viewport ─── -->
             <section class="viewport">
                 <!-- Dropzone / Empty State -->
                 <div class="dropzone" id="dropzone">
                     <div class="drop-content">
-                        <i class="fa-solid fa-scissors drop-icon pulse-icon"></i>
-                        <h2>Drag &amp; Drop Sticker Graphics Here</h2>
-                        <p>Supports PNG, JPG, WEBP or PDF sticker sheets</p>
+                        <div class="drop-icon" aria-hidden="true">✂️</div>
+                        <h2>Drag &amp; Drop Sticker Graphics</h2>
+                        <p>Supports PNG, JPG, WEBP or BMP sticker artwork</p>
                         <div class="or-divider"><span>OR</span></div>
-                        <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">
-                            <i class="fa-solid fa-cloud-arrow-up"></i> Select File
+                        <button class="btn btn-primary btn-lg" id="btnSelectFile" type="button">
+                            ⬆ Select Files
                         </button>
                         <div class="shortcut-hints">
-                            <kbd>Ctrl+O</kbd> Open &nbsp; <kbd>Ctrl+E</kbd> Export ZIP &nbsp; <kbd>Ctrl+S</kbd> Save PNG
+                            <kbd>Ctrl+O</kbd> Open &nbsp; <kbd>Ctrl+E</kbd> Export &nbsp; <kbd>Ctrl+S</kbd> Save
                         </div>
                     </div>
                 </div>
 
-                <!-- Page / PDF Multi-page Selector bar -->
-                <div class="page-bar" id="pageBar" style="display: none;">
-                    <span class="label"><i class="fa-solid fa-file"></i> Active Page:</span>
+                <!-- Page selector bar -->
+                <div class="page-bar" id="pageBar" hidden>
+                    <span class="page-bar-label">📄 Page:</span>
                     <div class="page-chips" id="pageChips"></div>
                 </div>
 
-                <!-- Visual Canvas Wrapper -->
-                <div class="canvas-wrapper" id="canvasWrapper" style="display: none;">
+                <!-- Canvas area -->
+                <div class="canvas-wrapper" id="canvasWrapper" hidden>
                     <div class="canvas-toolbar">
                         <div class="zoom-controls">
-                            <button class="tool-btn" id="btnZoomOut" title="Zoom out  [Ctrl+-]"><i class="fa-solid fa-minus"></i></button>
+                            <button class="tool-btn" id="btnZoomOut" title="Zoom out">−</button>
                             <span class="zoom-label" id="zoomVal">100%</span>
-                            <button class="tool-btn" id="btnZoomIn" title="Zoom in  [Ctrl++]"><i class="fa-solid fa-plus"></i></button>
-                            <button class="tool-btn" id="btnZoomReset" title="Fit to view  [Ctrl+0]"><i class="fa-solid fa-arrows-to-dot"></i> Fit</button>
+                            <button class="tool-btn" id="btnZoomIn" title="Zoom in">+</button>
+                            <button class="tool-btn" id="btnZoomReset" title="Fit to view">⊞ Fit</button>
                         </div>
-                        <div class="status-info">
-                            <span class="chip chip-cutlines" id="chipCount"><i class="fa-solid fa-shapes"></i> 0 Cutlines</span>
-                            <span class="chip" id="chipDims"><i class="fa-solid fa-ruler"></i> 0 × 0 mm</span>
-                            <span class="chip chip-sticker" id="chipSticker" style="display:none;"><i class="fa-solid fa-tag"></i> —</span>
+                        <div class="status-chips">
+                            <span class="chip chip-primary" id="chipCount">⬡ 0 Cutlines</span>
+                            <span class="chip" id="chipDims">📏 0 × 0 mm</span>
+                            <span class="chip chip-pink" id="chipSticker" hidden>🏷️ —</span>
                         </div>
                     </div>
 
@@ -346,112 +370,165 @@
         </main>
     </div>
 
-    <!-- Sample Select Modal -->
-    <div class="modal" id="sampleModal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3><i class="fa-solid fa-folder-open"></i> Workspace Samples</h3>
-                <button class="close-btn" id="btnCloseModal">&times;</button>
+    <!-- ═══════════════════ Sample Select Dialog ═══════════════════ -->
+    <dialog class="modal-dialog" id="sampleModal">
+        <div class="modal-header">
+            <h3>📂 Workspace Samples</h3>
+            <button class="close-btn" id="btnCloseModal" aria-label="Close">✕</button>
+        </div>
+        <div class="sample-list" id="sampleList">
+            {% for sample in samples %}
+            <div class="sample-card" data-path="{{ sample }}">
+                <span class="sample-icon">🖼️</span>
+                <span>{{ sample }}</span>
             </div>
-            <div class="sample-list" id="sampleList">
-                {% for sample in samples %}
-                <div class="sample-card" data-path="{{ sample }}">
-                    <i class="fa-regular fa-image sample-icon"></i>
-                    <span>{{ sample }}</span>
+            {% endfor %}
+            {% if not samples %}
+            <div class="empty-samples">
+                <span class="empty-icon">📭</span>
+                <p>No sample files found in the workspace directory.</p>
+            </div>
+            {% endif %}
+        </div>
+    </dialog>
+
+    <!-- ═══════════════════ Image Enhancer Dialog ═══════════════════ -->
+    <dialog class="modal-dialog modal-wide" id="enhancerModal">
+        <div class="modal-header">
+            <h3>✨ Image Enhancer — Unblur &amp; HD Sharpen</h3>
+            <button class="close-btn" id="btnCloseEnhancerModal" aria-label="Close">✕</button>
+        </div>
+        <div class="enhancer-body">
+            <div class="enhancer-previews">
+                <div class="preview-box">
+                    <span class="preview-tag orig">Original</span>
+                    <img id="imgEnhanceOrig" alt="Original" src="">
+                    <span class="dim-badge" id="lblOrigDims">-</span>
                 </div>
-                {% endfor %}
-                {% if not samples %}
-                <div class="empty-samples">
-                    <i class="fa-solid fa-box-open"></i>
-                    <p>No sample files found in the workspace directory.</p>
+                <div class="preview-box">
+                    <span class="preview-tag enhanced">Enhanced HD</span>
+                    <img id="imgEnhanceResult" alt="Enhanced" src="">
+                    <span class="dim-badge hd" id="lblEnhancedDims">-</span>
                 </div>
-                {% endif %}
+            </div>
+
+            <div class="enhancer-controls">
+                <section class="control-group">
+                    <h3 class="section-title">⚡ Sharpen Settings</h3>
+
+                    <div class="slider-box">
+                        <div class="slider-header">
+                            <span>De-blur Level</span>
+                            <output class="val-display" id="lblEnhDeblur">1.0</output>
+                        </div>
+                        <input type="range" id="paramEnhDeblur" min="0" max="3.0" step="0.1" value="1.0">
+                    </div>
+
+                    <div class="slider-box">
+                        <div class="slider-header">
+                            <span>Noise Reduction</span>
+                            <output class="val-display" id="lblEnhDenoise">0.3</output>
+                        </div>
+                        <input type="range" id="paramEnhDenoise" min="0" max="1.0" step="0.05" value="0.3">
+                    </div>
+
+                    <div class="slider-box">
+                        <div class="slider-header">
+                            <span>Contrast Boost</span>
+                            <output class="val-display" id="lblEnhContrast">1.2</output>
+                        </div>
+                        <input type="range" id="paramEnhContrast" min="1.0" max="2.0" step="0.05" value="1.2">
+                    </div>
+
+                    <div class="form-row">
+                        <label for="paramEnhUpscale">Upscale</label>
+                        <select id="paramEnhUpscale">
+                            <option value="1.0">1× Original</option>
+                            <option value="2.0" selected>2× HD</option>
+                            <option value="3.0">3× Ultra HD</option>
+                            <option value="4.0">4× Super</option>
+                        </select>
+                    </div>
+
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="paramEnhEdgeSharpen" checked>
+                        <span>Edge Detail Sharpening</span>
+                    </label>
+
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="paramEnhAlphaClean" checked>
+                        <span>Crisp Alpha Edges</span>
+                    </label>
+                </section>
             </div>
         </div>
-    </div>
 
-    <!-- Image Enhancer Modal -->
-    <div class="modal" id="enhancerModal">
-        <div class="modal-content enhancer-modal-content">
-            <div class="modal-header">
-                <h3><i class="fa-solid fa-wand-magic-sparkles text-amber"></i> ✨ Image Enhancer — Unblur & HD Sharpen</h3>
-                <button class="close-btn" id="btnCloseEnhancerModal">&times;</button>
-            </div>
-            <div class="enhancer-body">
-                <div class="enhancer-previews">
-                    <div class="preview-box">
-                        <span class="preview-tag orig">Original (Blurry)</span>
-                        <img id="imgEnhanceOrig" alt="Original Image" src="">
-                        <span class="dim-badge" id="lblOrigDims">-</span>
-                    </div>
-                    <div class="preview-box">
-                        <span class="preview-tag enhanced">Enhanced (Clear HD)</span>
-                        <img id="imgEnhanceResult" alt="Enhanced Image" src="">
-                        <span class="dim-badge hd" id="lblEnhancedDims">-</span>
-                    </div>
-                </div>
-
-                <div class="enhancer-controls">
-                    <div class="control-group">
-                        <label class="section-title"><i class="fa-solid fa-sliders"></i> De-Blur &amp; Sharpen Settings</label>
-                        
-                        <div class="slider-box">
-                            <div class="slider-header">
-                                <span>De-blur / Sharpness Level</span>
-                                <span class="val-display" id="lblEnhDeblur">1.0</span>
-                            </div>
-                            <input type="range" id="paramEnhDeblur" min="0" max="3.0" step="0.1" value="1.0">
-                        </div>
-
-                        <div class="slider-box">
-                            <div class="slider-header">
-                                <span>Noise Reduction &amp; Denoise</span>
-                                <span class="val-display" id="lblEnhDenoise">0.3</span>
-                            </div>
-                            <input type="range" id="paramEnhDenoise" min="0" max="1.0" step="0.05" value="0.3">
-                        </div>
-
-                        <div class="slider-box">
-                            <div class="slider-header">
-                                <span>CLAHE Contrast &amp; Detail Boost</span>
-                                <span class="val-display" id="lblEnhContrast">1.2</span>
-                            </div>
-                            <input type="range" id="paramEnhContrast" min="1.0" max="2.0" step="0.05" value="1.2">
-                        </div>
-
-                        <div class="form-row">
-                            <label>HD Upscale Multiplier</label>
-                            <select id="paramEnhUpscale">
-                                <option value="1.0">1.0× (Original Resolution)</option>
-                                <option value="2.0" selected>2.0× HD Upscale (Recommended)</option>
-                                <option value="3.0">3.0× Ultra HD</option>
-                                <option value="4.0">4.0× Super Resolution</option>
-                            </select>
-                        </div>
-
-                        <div class="checkbox-row">
-                            <input type="checkbox" id="paramEnhEdgeSharpen" checked>
-                            <label for="paramEnhEdgeSharpen">High-Pass Edge Detail Sharpening</label>
-                        </div>
-
-                        <div class="checkbox-row">
-                            <input type="checkbox" id="paramEnhAlphaClean" checked>
-                            <label for="paramEnhAlphaClean">Crisp up fuzzy PNG alpha edges</label>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="modal-footer">
-                <button class="btn btn-secondary" id="btnPreviewEnhance"><i class="fa-solid fa-rotate-right"></i> Refresh Preview</button>
-                <button class="btn btn-success" id="btnApplyEnhance"><i class="fa-solid fa-check"></i> Apply Clear Image to Sticker Sheet</button>
-            </div>
+        <div class="modal-footer">
+            <button class="btn btn-glass" id="btnPreviewEnhance">🔄 Preview</button>
+            <button class="btn btn-primary" id="btnApplyEnhance">✅ Apply to Sheet</button>
         </div>
-    </div>
+    </dialog>
+
+    <!-- ═══════════════════ Paper Size Prompt Dialog ═══════════════════ -->
+    <dialog class="modal-dialog modal-sm" id="paperSizeModal">
+        <div class="modal-header">
+            <h3>📄 Select Paper Size</h3>
+            <button class="close-btn" id="btnClosePaperModal" aria-label="Close">✕</button>
+        </div>
+        <div class="license-body">
+            <p class="help-text">Choose your print sheet paper size before adding images:</p>
+            <div class="form-row">
+                <label for="promptPagePreset">Paper Size</label>
+                <select id="promptPagePreset">
+                    <option value="A4" selected>A4 (210 × 297 mm)</option>
+                    <option value="A3">A3 (297 × 420 mm)</option>
+                    <option value="A3+">A3+ (329 × 483 mm)</option>
+                    <option value="Letter">Letter (8.5" × 11")</option>
+                    <option value="Tabloid">Tabloid (11" × 17")</option>
+                    <option value="12x12">12" × 12" Vinyl Roll</option>
+                    <option value="12x18">12" × 18" Print Sheet</option>
+                    <option value="13x19">13" × 19" Super B</option>
+                    <option value="Custom">Custom Dimensions…</option>
+                </select>
+            </div>
+            <div class="dims-row" id="promptCustomDims" hidden>
+                <div class="form-row">
+                    <label for="promptCustomW">Width (mm)</label>
+                    <input type="number" id="promptCustomW" value="304.8" min="50" max="2000" step="1">
+                </div>
+                <div class="form-row">
+                    <label for="promptCustomH">Height (mm)</label>
+                    <input type="number" id="promptCustomH" value="457.2" min="50" max="2000" step="1">
+                </div>
+            </div>
+            <button class="btn btn-primary btn-block" id="btnConfirmPaperSize" type="button">Continue &amp; Add
+                Images</button>
+        </div>
+    </dialog>
+
+    <!-- ═══════════════════ License Dialog ═══════════════════ -->
+    <dialog class="modal-dialog modal-sm" id="licenseModal">
+        <div class="modal-header">
+            <h3>🔑 License Activation</h3>
+            <button class="close-btn" id="btnCloseLicense" aria-label="Close">✕</button>
+        </div>
+        <div class="license-body">
+            <p class="license-status" id="licenseStatus">Trial Mode — Preview PNG export only</p>
+            <div class="form-row">
+                <label for="licenseKeyInput">License Key</label>
+                <input type="text" id="licenseKeyInput" placeholder="SSP-XXXX-XXXX-XXXX-XXXX" spellcheck="false"
+                    autocomplete="off">
+            </div>
+            <button class="btn btn-primary btn-block" id="btnActivateLicense">Activate Pro License</button>
+            <small class="help-text" style="text-align:center;display:block;margin-top:8px;">Pro unlocks DXF, SVG, PDF
+                &amp; ZIP exports</small>
+        </div>
+    </dialog>
 
     <!-- Toast container -->
-    <div class="toast-container" id="toastContainer"></div>
+    <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
     <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
+
 </html>

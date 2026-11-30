@@ -6,6 +6,7 @@ import java.awt.geom.*;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.List;
 import java.util.zip.DeflaterOutputStream;
@@ -42,12 +43,18 @@ public class StickerEngine {
         public List<List<Point2D.Double>> polys;
         public int x;
         public int y;
+        public int sourceIdx = -1;
 
         public Placement(BufferedImage img, List<List<Point2D.Double>> polys, int x, int y) {
             this.img = img;
             this.polys = polys;
             this.x = x;
             this.y = y;
+        }
+
+        public Placement(BufferedImage img, List<List<Point2D.Double>> polys, int x, int y, int sourceIdx) {
+            this(img, polys, x, y);
+            this.sourceIdx = sourceIdx;
         }
     }
 
@@ -57,6 +64,7 @@ public class StickerEngine {
         public int widthPx;
         public int heightPx;
         public int placedCount;
+        public List<Placement> placements = new ArrayList<>();
 
         public SheetPage(BufferedImage sheetImg, List<List<Point2D.Double>> sheetPolys, int widthPx, int heightPx, int placedCount) {
             this.sheetImg = sheetImg;
@@ -86,7 +94,13 @@ public class StickerEngine {
     }
 
     public BufferedImage loadImage(File file) throws IOException {
-        BufferedImage raw = ImageIO.read(file);
+        BufferedImage raw = null;
+        try {
+            raw = ImageIO.read(file);
+        } catch (Exception ignored) {}
+        if (raw == null) {
+            raw = decodeViaWindowsWic(file);
+        }
         if (raw == null) {
             throw new IOException("Unsupported or unreadable image: " + file.getName());
         }
@@ -94,11 +108,54 @@ public class StickerEngine {
     }
 
     public BufferedImage loadImage(byte[] bytes) throws IOException {
-        BufferedImage raw = ImageIO.read(new ByteArrayInputStream(bytes));
+        BufferedImage raw = null;
+        try {
+            raw = ImageIO.read(new ByteArrayInputStream(bytes));
+        } catch (Exception ignored) {}
+        if (raw == null) {
+            File tmp = File.createTempFile("ssp_img_", ".bin");
+            try {
+                Files.write(tmp.toPath(), bytes);
+                raw = decodeViaWindowsWic(tmp);
+            } finally {
+                tmp.delete();
+            }
+        }
         if (raw == null) {
             throw new IOException("Unsupported or unreadable image bytes");
         }
         return toARGB(raw);
+    }
+
+    /**
+     * Fallback decoder using Windows PresentationCore (WIC) so WebP, CMYK JPEG, TIFF,
+     * and exotic PNG/JPG variants are all readable without external Java libraries.
+     */
+    private static BufferedImage decodeViaWindowsWic(File file) {
+        if (!System.getProperty("os.name", "").toLowerCase(Locale.US).contains("win")) return null;
+        File outPng = null;
+        try {
+            outPng = File.createTempFile("ssp_wic_", ".png");
+            String inPath = file.getAbsolutePath().replace("'", "''");
+            String outPath = outPng.getAbsolutePath().replace("'", "''");
+            String ps = "Add-Type -AssemblyName PresentationCore; " +
+                    "$s = [System.IO.File]::OpenRead('" + inPath + "'); " +
+                    "$d = [System.Windows.Media.Imaging.BitmapDecoder]::Create($s, [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad); " +
+                    "$e = New-Object System.Windows.Media.Imaging.PngBitmapEncoder; " +
+                    "$e.Frames.Add($d.Frames[0]); " +
+                    "$o = [System.IO.File]::Create('" + outPath + "'); " +
+                    "$e.Save($o); $o.Close(); $s.Close()";
+            Process p = new ProcessBuilder("powershell.exe", "-NoProfile", "-Command", ps)
+                    .redirectErrorStream(true).start();
+            p.waitFor();
+            if (p.exitValue() == 0 && outPng.exists() && outPng.length() > 0) {
+                return ImageIO.read(outPng);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (outPng != null) outPng.delete();
+        }
+        return null;
     }
 
     public static BufferedImage toARGB(BufferedImage src) {
@@ -743,47 +800,304 @@ public class StickerEngine {
             double spacingMm,
             double marginMm
     ) {
+        return computeAutoPlacements(items, pageSizeName, customSizeMm, spacingMm, marginMm, true);
+    }
+
+    /**
+     * 2D MaxRects bin-packing placement with optional 90-degree auto-rotation to eliminate wasted sheet gaps.
+     */
+    public List<Placement> computeAutoPlacements(
+            List<Item> items,
+            String pageSizeName,
+            double[] customSizeMm,
+            double spacingMm,
+            double marginMm,
+            boolean autoRotate
+    ) {
         double[] sizeMm = resolvePageSizeMm(pageSizeName, customSizeMm);
         int sheetW = (int) mmToPx(sizeMm[0], dpi);
         int sheetH = (int) mmToPx(sizeMm[1], dpi);
         int spacingPx = (int) mmToPx(spacingMm, dpi);
         int marginPx = (int) mmToPx(marginMm, dpi);
 
-        int curX = marginPx, curY = marginPx, rowMaxH = 0;
         int maxW = Math.max(10, sheetW - 2 * marginPx);
         int maxH = Math.max(10, sheetH - 2 * marginPx);
+
+        List<int[]> freeRects = new ArrayList<>();
+        freeRects.add(new int[]{marginPx, marginPx, maxW, maxH});
         List<Placement> placements = new ArrayList<>();
 
-        for (Item item : items) {
-            BufferedImage img = item.img;
-            List<List<Point2D.Double>> polys = item.polys;
-            int w = img.getWidth(), h = img.getHeight();
-            int[] b = itemBounds(w, h, polys);
-            int padL = b[0], padT = b[1], effW = b[2], effH = b[3];
+        for (int idx = 0; idx < items.size(); idx++) {
+            Item item = items.get(idx);
+            BufferedImage img0 = item.img;
+            List<List<Point2D.Double>> polys0 = item.polys;
+            int[] b0 = itemBounds(img0.getWidth(), img0.getHeight(), polys0);
+            int padL0 = b0[0], padT0 = b0[1], effW0 = b0[2], effH0 = b0[3];
 
-            if (effW > maxW || effH > maxH) {
-                double ratio = Math.min((double) maxW / effW, (double) maxH / effH);
-                w = Math.max(1, (int) (w * ratio));
-                img = resizeArtwork(img, pxToMm(w, dpi), null, null);
-                polys = scalePolys(polys, ratio);
-                b = itemBounds(img.getWidth(), img.getHeight(), polys);
-                padL = b[0]; padT = b[1]; effW = b[2]; effH = b[3];
+            if (effW0 > maxW || effH0 > maxH) {
+                double ratio = Math.min((double) maxW / effW0, (double) maxH / effH0);
+                int nw = Math.max(1, (int) (img0.getWidth() * ratio));
+                img0 = resizeArtwork(img0, pxToMm(nw, dpi), null, null);
+                polys0 = scalePolys(polys0, ratio);
+                b0 = itemBounds(img0.getWidth(), img0.getHeight(), polys0);
+                padL0 = b0[0]; padT0 = b0[1]; effW0 = b0[2]; effH0 = b0[3];
             }
 
-            if (curX + effW > sheetW - marginPx) {
-                curX = marginPx;
-                curY += rowMaxH + spacingPx;
-                rowMaxH = 0;
-            }
-            if (curY + effH > sheetH - marginPx) {
-                break;
+            BufferedImage img90 = null;
+            List<List<Point2D.Double>> polys90 = null;
+            int padL90 = 0, padT90 = 0, effW90 = 0, effH90 = 0;
+            if (autoRotate && effW0 != effH0) {
+                img90 = rotateImage(img0, 90);
+                polys90 = rotatePolys90CW(polys0, img0.getWidth(), img0.getHeight());
+                int[] b90 = itemBounds(img90.getWidth(), img90.getHeight(), polys90);
+                padL90 = b90[0]; padT90 = b90[1]; effW90 = b90[2]; effH90 = b90[3];
             }
 
-            placements.add(new Placement(img, polys, curX + padL, curY + padT));
-            curX += effW + spacingPx;
-            rowMaxH = Math.max(rowMaxH, effH);
+            int[] bestRect = null;
+            boolean bestRot = false;
+            long bestScore = Long.MAX_VALUE;
+
+            for (int[] fr : freeRects) {
+                if (effW0 <= fr[2] && effH0 <= fr[3]) {
+                    long score = ((long) fr[1] << 20) + fr[0];
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestRect = fr;
+                        bestRot = false;
+                    }
+                }
+                if (img90 != null && effW90 <= fr[2] && effH90 <= fr[3]) {
+                    long score = ((long) fr[1] << 20) + fr[0] + 1L;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestRect = fr;
+                        bestRot = true;
+                    }
+                }
+            }
+
+            if (bestRect == null) {
+                // Keep scanning remaining items in case a smaller or rotated sticker fits remaining gaps
+                continue;
+            }
+
+            BufferedImage chosenImg = bestRot ? img90 : img0;
+            List<List<Point2D.Double>> chosenPolys = bestRot ? polys90 : polys0;
+            int padL = bestRot ? padL90 : padL0;
+            int padT = bestRot ? padT90 : padT0;
+            int effW = bestRot ? effW90 : effW0;
+            int effH = bestRot ? effH90 : effH0;
+
+            int px = bestRect[0];
+            int py = bestRect[1];
+            placements.add(new Placement(chosenImg, chosenPolys, px + padL, py + padT, idx));
+
+            // Split intersecting free rectangles with spacing margin
+            int usedR = px + effW + spacingPx;
+            int usedB = py + effH + spacingPx;
+            List<int[]> nextRects = new ArrayList<>();
+            for (int[] fr : freeRects) {
+                int frR = fr[0] + fr[2];
+                int frB = fr[1] + fr[3];
+                if (px >= frR || usedR <= fr[0] || py >= frB || usedB <= fr[1]) {
+                    nextRects.add(fr);
+                    continue;
+                }
+                if (px - spacingPx > fr[0]) {
+                    int nw = (px - spacingPx) - fr[0];
+                    if (nw > 0) nextRects.add(new int[]{fr[0], fr[1], nw, fr[3]});
+                }
+                if (usedR < frR) {
+                    int nw = frR - usedR;
+                    if (nw > 0) nextRects.add(new int[]{usedR, fr[1], nw, fr[3]});
+                }
+                if (py - spacingPx > fr[1]) {
+                    int nh = (py - spacingPx) - fr[1];
+                    if (nh > 0) nextRects.add(new int[]{fr[0], fr[1], fr[2], nh});
+                }
+                if (usedB < frB) {
+                    int nh = frB - usedB;
+                    if (nh > 0) nextRects.add(new int[]{fr[0], usedB, fr[2], nh});
+                }
+            }
+
+            // Prune redundant rectangles contained inside another free rectangle
+            freeRects = pruneFreeRects(nextRects);
         }
+        alignPlacementsForCutting(placements, sheetW, sheetH, marginPx);
         return placements;
+    }
+
+    /**
+     * Centers the packed sticker & cutline block symmetrically within the printable area
+     * so cutlines align cleanly with plotter optical registration marks.
+     */
+    public void alignPlacementsForCutting(List<Placement> placements, int sheetW, int sheetH, int marginPx) {
+        if (placements == null || placements.isEmpty()) return;
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
+        for (Placement p : placements) {
+            int[] b = itemBounds(p.img.getWidth(), p.img.getHeight(), p.polys);
+            int lx = p.x - b[0];
+            int ty = p.y - b[1];
+            int rx = lx + b[2];
+            int by = ty + b[3];
+            if (lx < minX) minX = lx;
+            if (ty < minY) minY = ty;
+            if (rx > maxX) maxX = rx;
+            if (by > maxY) maxY = by;
+        }
+        int contentW = maxX - minX;
+        int printableW = sheetW - 2 * marginPx;
+        int targetStartX = marginPx + Math.max(0, (printableW - contentW) / 2);
+        int dx = targetStartX - minX;
+
+        int contentH = maxY - minY;
+        int printableH = sheetH - 2 * marginPx;
+        int targetStartY = marginPx + Math.max(0, (printableH - contentH) / 2);
+        int dy = targetStartY - minY;
+
+        for (Placement p : placements) {
+            p.x += dx;
+            p.y += dy;
+        }
+    }
+
+    /**
+     * Fills any leftover empty space on a SheetPage using copies of the provided sticker templates.
+     */
+    public SheetPage fillRemainingSpace(
+            SheetPage page,
+            List<Item> templates,
+            String pageSizeName,
+            double[] customSizeMm,
+            double spacingMm,
+            double marginMm,
+            boolean drawRegMarks,
+            boolean autoRotate
+    ) {
+        if (page == null || templates == null || templates.isEmpty()) return page;
+        double[] sizeMm = resolvePageSizeMm(pageSizeName, customSizeMm);
+        int sheetW = (int) mmToPx(sizeMm[0], dpi);
+        int sheetH = (int) mmToPx(sizeMm[1], dpi);
+        int spacingPx = (int) mmToPx(spacingMm, dpi);
+        int marginPx = (int) mmToPx(marginMm, dpi);
+        int maxW = Math.max(10, sheetW - 2 * marginPx);
+        int maxH = Math.max(10, sheetH - 2 * marginPx);
+
+        List<Placement> current = new ArrayList<>(page.placements);
+        List<int[]> freeRects = new ArrayList<>();
+        freeRects.add(new int[]{marginPx, marginPx, maxW, maxH});
+
+        // Subtract already-placed stickers from freeRects
+        for (Placement p : current) {
+            int[] b = itemBounds(p.img.getWidth(), p.img.getHeight(), p.polys);
+            int px = p.x - b[0];
+            int py = p.y - b[1];
+            int usedR = px + b[2] + spacingPx;
+            int usedB = py + b[3] + spacingPx;
+            freeRects = subtractUsedRect(freeRects, px, py, usedR, usedB, spacingPx);
+        }
+
+        // Repeatedly pack copies of templates into remaining freeRects
+        boolean placedAny = true;
+        int safety = 0;
+        while (placedAny && safety++ < 200) {
+            placedAny = false;
+            for (Item tpl : templates) {
+                BufferedImage img0 = tpl.img;
+                List<List<Point2D.Double>> polys0 = tpl.polys;
+                int[] b0 = itemBounds(img0.getWidth(), img0.getHeight(), polys0);
+                int padL0 = b0[0], padT0 = b0[1], effW0 = b0[2], effH0 = b0[3];
+
+                BufferedImage img90 = null;
+                List<List<Point2D.Double>> polys90 = null;
+                int padL90 = 0, padT90 = 0, effW90 = 0, effH90 = 0;
+                if (autoRotate && effW0 != effH0) {
+                    img90 = rotateImage(img0, 90);
+                    polys90 = rotatePolys90CW(polys0, img0.getWidth(), img0.getHeight());
+                    int[] b90 = itemBounds(img90.getWidth(), img90.getHeight(), polys90);
+                    padL90 = b90[0]; padT90 = b90[1]; effW90 = b90[2]; effH90 = b90[3];
+                }
+
+                int[] bestRect = null;
+                boolean bestRot = false;
+                long bestScore = Long.MAX_VALUE;
+                for (int[] fr : freeRects) {
+                    if (effW0 <= fr[2] && effH0 <= fr[3]) {
+                        long score = ((long) fr[1] << 20) + fr[0];
+                        if (score < bestScore) { bestScore = score; bestRect = fr; bestRot = false; }
+                    }
+                    if (img90 != null && effW90 <= fr[2] && effH90 <= fr[3]) {
+                        long score = ((long) fr[1] << 20) + fr[0] + 1L;
+                        if (score < bestScore) { bestScore = score; bestRect = fr; bestRot = true; }
+                    }
+                }
+                if (bestRect != null) {
+                    BufferedImage chosenImg = bestRot ? img90 : img0;
+                    List<List<Point2D.Double>> chosenPolys = bestRot ? polys90 : polys0;
+                    int padL = bestRot ? padL90 : padL0;
+                    int padT = bestRot ? padT90 : padT0;
+                    int effW = bestRot ? effW90 : effW0;
+                    int effH = bestRot ? effH90 : effH0;
+                    int px = bestRect[0], py = bestRect[1];
+                    current.add(new Placement(chosenImg, chosenPolys, px + padL, py + padT));
+                    freeRects = subtractUsedRect(freeRects, px, py, px + effW + spacingPx, py + effH + spacingPx, spacingPx);
+                    placedAny = true;
+                }
+            }
+        }
+        alignPlacementsForCutting(current, sheetW, sheetH, marginPx);
+        return composeManualSheet(current, pageSizeName, customSizeMm, marginMm, drawRegMarks);
+    }
+
+    private List<int[]> subtractUsedRect(List<int[]> freeRects, int px, int py, int usedR, int usedB, int spacingPx) {
+        List<int[]> nextRects = new ArrayList<>();
+        for (int[] fr : freeRects) {
+            int frR = fr[0] + fr[2];
+            int frB = fr[1] + fr[3];
+            if (px >= frR || usedR <= fr[0] || py >= frB || usedB <= fr[1]) {
+                nextRects.add(fr);
+                continue;
+            }
+            if (px - spacingPx > fr[0]) {
+                int nw = (px - spacingPx) - fr[0];
+                if (nw > 0) nextRects.add(new int[]{fr[0], fr[1], nw, fr[3]});
+            }
+            if (usedR < frR) {
+                int nw = frR - usedR;
+                if (nw > 0) nextRects.add(new int[]{usedR, fr[1], nw, fr[3]});
+            }
+            if (py - spacingPx > fr[1]) {
+                int nh = (py - spacingPx) - fr[1];
+                if (nh > 0) nextRects.add(new int[]{fr[0], fr[1], fr[2], nh});
+            }
+            if (usedB < frB) {
+                int nh = frB - usedB;
+                if (nh > 0) nextRects.add(new int[]{fr[0], usedB, fr[2], nh});
+            }
+        }
+        return pruneFreeRects(nextRects);
+    }
+
+    private List<int[]> pruneFreeRects(List<int[]> rects) {
+        List<int[]> out = new ArrayList<>();
+        for (int i = 0; i < rects.size(); i++) {
+            int[] a = rects.get(i);
+            boolean contained = false;
+            for (int j = 0; j < rects.size(); j++) {
+                if (i == j) continue;
+                int[] b = rects.get(j);
+                if (a[0] >= b[0] && a[1] >= b[1] && a[0] + a[2] <= b[0] + b[2] && a[1] + a[3] <= b[1] + b[3]) {
+                    if (a[2] < b[2] || a[3] < b[3] || j < i) {
+                        contained = true;
+                        break;
+                    }
+                }
+            }
+            if (!contained) out.add(a);
+        }
+        return out;
     }
 
     public SheetPage composeManualSheet(
@@ -822,7 +1136,9 @@ public class StickerEngine {
             }
         }
         g.dispose();
-        return new SheetPage(sheetImg, sheetPolys, sheetW, sheetH, placements.size());
+        SheetPage sp = new SheetPage(sheetImg, sheetPolys, sheetW, sheetH, placements.size());
+        sp.placements = new ArrayList<>(placements);
+        return sp;
     }
 
     public List<SheetPage> buildMultiGraphicSheets(
@@ -833,14 +1149,35 @@ public class StickerEngine {
             double marginMm,
             boolean drawRegMarks
     ) {
+        return buildMultiGraphicSheets(items, pageSizeName, customSizeMm, spacingMm, marginMm, drawRegMarks, true);
+    }
+
+    public List<SheetPage> buildMultiGraphicSheets(
+            List<Item> items,
+            String pageSizeName,
+            double[] customSizeMm,
+            double spacingMm,
+            double marginMm,
+            boolean drawRegMarks,
+            boolean autoRotate
+    ) {
         List<SheetPage> pages = new ArrayList<>();
         List<Item> remaining = new ArrayList<>(items);
         while (!remaining.isEmpty()) {
-            List<Placement> placements = computeAutoPlacements(remaining, pageSizeName, customSizeMm, spacingMm, marginMm);
+            List<Placement> placements = computeAutoPlacements(remaining, pageSizeName, customSizeMm, spacingMm, marginMm, autoRotate);
             SheetPage page = composeManualSheet(placements, pageSizeName, customSizeMm, marginMm, drawRegMarks);
             pages.add(page);
             if (placements.isEmpty()) break;
-            remaining = remaining.subList(placements.size(), remaining.size());
+            boolean[] used = new boolean[remaining.size()];
+            for (Placement p : placements) {
+                if (p.sourceIdx >= 0 && p.sourceIdx < used.length) used[p.sourceIdx] = true;
+            }
+            List<Item> nextRemaining = new ArrayList<>();
+            for (int i = 0; i < remaining.size(); i++) {
+                if (!used[i]) nextRemaining.add(remaining.get(i));
+            }
+            if (nextRemaining.size() == remaining.size()) break;
+            remaining = nextRemaining;
         }
         return pages;
     }
@@ -860,6 +1197,176 @@ public class StickerEngine {
         }
         g.dispose();
         return preview;
+    }
+
+    /**
+     * Rotates an ARGB image by 90, 180, or 270 degrees clockwise.
+     */
+    public BufferedImage rotateImage(BufferedImage src, int degrees) {
+        int deg = ((degrees % 360) + 360) % 360;
+        if (deg == 0) return src;
+        int w = src.getWidth(), h = src.getHeight();
+        int nw = (deg == 90 || deg == 270) ? h : w;
+        int nh = (deg == 90 || deg == 270) ? w : h;
+        BufferedImage dst = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int argb = src.getRGB(x, y);
+                int nx, ny;
+                if (deg == 90) {
+                    nx = h - 1 - y;
+                    ny = x;
+                } else if (deg == 180) {
+                    nx = w - 1 - x;
+                    ny = h - 1 - y;
+                } else {
+                    nx = y;
+                    ny = w - 1 - x;
+                }
+                dst.setRGB(nx, ny, argb);
+            }
+        }
+        return dst;
+    }
+
+    public List<List<Point2D.Double>> rotatePolys90CW(List<List<Point2D.Double>> polys, int imgW, int imgH) {
+        List<List<Point2D.Double>> out = new ArrayList<>();
+        for (List<Point2D.Double> poly : polys) {
+            List<Point2D.Double> np = new ArrayList<>(poly.size());
+            for (Point2D.Double p : poly) {
+                np.add(new Point2D.Double(imgH - p.y, p.x));
+            }
+            out.add(np);
+        }
+        return out;
+    }
+
+    /**
+     * Mirrors (reflects) an ARGB image horizontally or vertically.
+     */
+    public BufferedImage flipImage(BufferedImage src, boolean horizontal, boolean vertical) {
+        if (!horizontal && !vertical) return src;
+        int w = src.getWidth(), h = src.getHeight();
+        BufferedImage dst = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < h; y++) {
+            int ny = vertical ? (h - 1 - y) : y;
+            for (int x = 0; x < w; x++) {
+                int nx = horizontal ? (w - 1 - x) : x;
+                dst.setRGB(nx, ny, src.getRGB(x, y));
+            }
+        }
+        return dst;
+    }
+
+    public List<List<Point2D.Double>> flipPolys(List<List<Point2D.Double>> polys, int imgW, int imgH, boolean horizontal, boolean vertical) {
+        if (!horizontal && !vertical) return polys;
+        List<List<Point2D.Double>> out = new ArrayList<>();
+        for (List<Point2D.Double> poly : polys) {
+            List<Point2D.Double> np = new ArrayList<>(poly.size());
+            for (Point2D.Double p : poly) {
+                double nx = horizontal ? (imgW - p.x) : p.x;
+                double ny = vertical ? (imgH - p.y) : p.y;
+                np.add(new Point2D.Double(nx, ny));
+            }
+            out.add(np);
+        }
+        return out;
+    }
+
+    /**
+     * Pro Background Remover: Edge-connected flood-fill from image borders
+     * so interior whites/highlights are preserved, with smooth 1px edge feathering.
+     */
+    public BufferedImage removeBackground(BufferedImage src, int tolerance) {
+        int w = src.getWidth(), h = src.getHeight();
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        int[] pixels = src.getRGB(0, 0, w, h, null, 0, w);
+
+        // Estimate background color from the 4 corners
+        int[] corners = {pixels[0], pixels[w - 1], pixels[(h - 1) * w], pixels[h * w - 1]};
+        long sumR = 0, sumG = 0, sumB = 0;
+        int opaqueCorners = 0;
+        for (int c : corners) {
+            if (((c >>> 24) & 0xFF) > 20) {
+                sumR += (c >>> 16) & 0xFF;
+                sumG += (c >>> 8) & 0xFF;
+                sumB += c & 0xFF;
+                opaqueCorners++;
+            }
+        }
+        int bgR = opaqueCorners > 0 ? (int) (sumR / opaqueCorners) : 255;
+        int bgG = opaqueCorners > 0 ? (int) (sumG / opaqueCorners) : 255;
+        int bgB = opaqueCorners > 0 ? (int) (sumB / opaqueCorners) : 255;
+
+        boolean[] visited = new boolean[w * h];
+        boolean[] isBg = new boolean[w * h];
+        int[] queue = new int[w * h];
+        int head = 0, tail = 0;
+
+        int tolSq = tolerance * tolerance * 3;
+        for (int x = 0; x < w; x++) {
+            queue[tail++] = x;
+            visited[x] = true;
+            if (h > 1) {
+                int b = (h - 1) * w + x;
+                queue[tail++] = b;
+                visited[b] = true;
+            }
+        }
+        for (int y = 1; y < h - 1; y++) {
+            int l = y * w;
+            queue[tail++] = l;
+            visited[l] = true;
+            if (w > 1) {
+                int r = y * w + (w - 1);
+                queue[tail++] = r;
+                visited[r] = true;
+            }
+        }
+
+        while (head < tail) {
+            int idx = queue[head++];
+            int argb = pixels[idx];
+            int a = (argb >>> 24) & 0xFF;
+            int r = (argb >>> 16) & 0xFF;
+            int g = (argb >>> 8) & 0xFF;
+            int b = argb & 0xFF;
+            int dr = r - bgR, dg = g - bgG, db = b - bgB;
+            int distSq = dr * dr + dg * dg + db * db;
+
+            if (a < 20 || distSq <= tolSq) {
+                isBg[idx] = true;
+                int x = idx % w, y = idx / w;
+                if (x > 0 && !visited[idx - 1]) { visited[idx - 1] = true; queue[tail++] = idx - 1; }
+                if (x + 1 < w && !visited[idx + 1]) { visited[idx + 1] = true; queue[tail++] = idx + 1; }
+                if (y > 0 && !visited[idx - w]) { visited[idx - w] = true; queue[tail++] = idx - w; }
+                if (y + 1 < h && !visited[idx + w]) { visited[idx + w] = true; queue[tail++] = idx + w; }
+            }
+        }
+
+        // Write pixels, zeroing background and feathering 1px boundary
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int idx = y * w + x;
+                if (isBg[idx]) {
+                    pixels[idx] = 0x00000000;
+                } else {
+                    int bgNeighbors = 0;
+                    if (x > 0 && isBg[idx - 1]) bgNeighbors++;
+                    if (x + 1 < w && isBg[idx + 1]) bgNeighbors++;
+                    if (y > 0 && isBg[idx - w]) bgNeighbors++;
+                    if (y + 1 < h && isBg[idx + w]) bgNeighbors++;
+                    if (bgNeighbors > 0) {
+                        int argb = pixels[idx];
+                        int a = (argb >>> 24) & 0xFF;
+                        int newA = Math.max(0, (int) Math.round(a * (1.0 - bgNeighbors * 0.16)));
+                        pixels[idx] = (newA << 24) | (argb & 0x00FFFFFF);
+                    }
+                }
+            }
+        }
+        out.setRGB(0, 0, w, h, pixels, 0, w);
+        return out;
     }
 
     public BufferedImage enhanceImage(

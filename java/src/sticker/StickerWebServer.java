@@ -26,6 +26,7 @@ public class StickerWebServer {
     private static final File WORKSPACE = new File(".").getAbsoluteFile();
     private static final File TEMP_DIR = new File(WORKSPACE, "app_temp");
     private static final Map<String, SessionData> SESSIONS = new ConcurrentHashMap<>();
+    private static final LicenseManager LICENSE = new LicenseManager();
 
     static class PageInfo {
         int pageIndex;
@@ -56,6 +57,8 @@ public class StickerWebServer {
         server.createContext("/api/process", StickerWebServer::handleProcess);
         server.createContext("/api/download/", StickerWebServer::handleDownload);
         server.createContext("/api/enhance", StickerWebServer::handleEnhance);
+        server.createContext("/api/remove_bg", StickerWebServer::handleRemoveBg);
+        server.createContext("/api/license", StickerWebServer::handleLicense);
 
         server.start();
         System.out.println("=======================================================");
@@ -84,13 +87,23 @@ public class StickerWebServer {
         }
         String html = Files.readString(tpl.toPath(), StandardCharsets.UTF_8);
         List<String> samples = findSamples();
-        // Replace Jinja2 {% for s in samples %}...{% endfor %} block if present
-        StringBuilder optHtml = new StringBuilder();
+        // Replace Jinja2 {% for s in samples %}...{% endfor %} block with sample cards
+        StringBuilder sampleHtml = new StringBuilder();
         for (String s : samples) {
             String esc = escapeHtml(s);
-            optHtml.append("<option value=\"").append(esc).append("\">").append(esc).append("</option>\n");
+            sampleHtml.append("<div class=\"sample-card\" data-path=\"").append(esc).append("\">")
+                       .append("<i class=\"fa-regular fa-image sample-icon\"></i>")
+                       .append("<span>").append(esc).append("</span></div>\n");
         }
-        html = html.replaceAll("(?s)\\{%\\s*for\\s+\\w+\\s+in\\s+samples\\s*%\\}.*?\\{%\\s*endfor\\s*%\\}", Matcher.quoteReplacement(optHtml.toString()));
+        html = html.replaceAll("(?s)\\{%\\s*for\\s+\\w+\\s+in\\s+samples\\s*%\\}.*?\\{%\\s*endfor\\s*%\\}", Matcher.quoteReplacement(sampleHtml.toString()));
+        // Replace {% if not samples %}...{% endif %} block
+        if (!samples.isEmpty()) {
+            html = html.replaceAll("(?s)\\{%\\s*if\\s+not\\s+samples\\s*%\\}.*?\\{%\\s*endif\\s*%\\}", "");
+        } else {
+            html = html.replaceAll("\\{%\\s*if\\s+not\\s+samples\\s*%\\}", "").replaceAll("\\{%\\s*endif\\s*%\\}", "");
+        }
+        // Replace {{ url_for('static', filename='...') }} with /static/...
+        html = html.replaceAll("\\{\\{\\s*url_for\\('static',\\s*filename='([^']+)'\\)\\s*\\}\\}", "/static/$1");
         sendText(ex, 200, html, "text/html; charset=utf-8");
     }
 
@@ -244,8 +257,14 @@ public class StickerWebServer {
             boolean regMarks = boolVal(data.get("draw_reg_marks"), true);
             int maxStk = intVal(data.get("max_stickers"), 0);
             boolean sheetMode = boolVal(data.get("sheet_mode"), true);
+            int rotationDeg = intVal(data.get("rotation_deg"), 0);
+            boolean flipH = boolVal(data.get("flip_h"), false);
+            boolean flipV = boolVal(data.get("flip_v"), false);
 
-            BufferedImage scaled = engine.resizeArtwork(src, null, null, scalePct);
+            if (rotationDeg != 0) src = engine.rotateImage(src, rotationDeg);
+            if (flipH || flipV) src = engine.flipImage(src, flipH, flipV);
+            BufferedImage trimmed = engine.trimTransparentMargins(src, alphaTh);
+            BufferedImage scaled = engine.resizeArtwork(trimmed, null, null, scalePct);
             boolean[][] mask = engine.extractArtworkMask(scaled, alphaTh, bgTh, fillHoles, mode, blurR, morphK);
             if (bleedMm > 0) scaled = engine.generateArtworkBleed(scaled, mask, bleedMm);
             List<List<Point2D.Double>> contours = engine.findContours(mask, minArea);
@@ -332,6 +351,10 @@ public class StickerWebServer {
         }
         String sid = parts[3];
         String type = parts[4];
+        if (!LICENSE.isLicensed() && !"png_preview".equalsIgnoreCase(type)) {
+            sendJson(ex, 403, "{\"error\":\"Pro License required for commercial vector/PDF exports\"}");
+            return;
+        }
         SessionData sess = SESSIONS.get(sid);
         if (sess == null) {
             sendText(ex, 400, "Invalid session", "text/plain");
@@ -352,6 +375,10 @@ public class StickerWebServer {
     }
 
     private static void handleEnhance(HttpExchange ex) throws IOException {
+        if (!LICENSE.isLicensed()) {
+            sendJson(ex, 403, "{\"error\":\"Pro License required for Image Enhancer\"}");
+            return;
+        }
         Map<String, String> data = parseFlatJson(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
         String sid = data.get("session_id");
         int pageIndex = intVal(data.get("page_index"), 0);
@@ -388,13 +415,60 @@ public class StickerWebServer {
             }
 
             String json = String.format(Locale.US,
-                    "{\"success\":true,\"b64_enhanced\":%s,\"b64_orig\":%s,\"orig_width\":%d,\"orig_height\":%d,\"enh_width\":%d,\"enh_height\":%d}",
+                    "{\"success\":true,\"b64_enhanced\":%s,\"b64_orig\":%s,\"orig_width\":%d,\"orig_height\":%d,\"enhanced_width\":%d,\"enhanced_height\":%d}",
                     jsonStr("data:image/png;base64," + Base64.getEncoder().encodeToString(eb.toByteArray())),
                     jsonStr("data:image/png;base64," + Base64.getEncoder().encodeToString(ob.toByteArray())),
                     src.getWidth(), src.getHeight(), enh.getWidth(), enh.getHeight());
             sendJson(ex, 200, json);
         } catch (Exception e) {
             sendJson(ex, 500, "{\"error\":" + jsonStr(e.getMessage()) + "}");
+        }
+    }
+
+    private static void handleRemoveBg(HttpExchange ex) throws IOException {
+        if (!LICENSE.isLicensed()) {
+            sendJson(ex, 403, "{\"error\":\"Pro License required for Background Remover\"}");
+            return;
+        }
+        Map<String, String> data = parseFlatJson(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+        String sid = data.get("session_id");
+        int pageIndex = intVal(data.get("page_index"), 0);
+        int tolerance = intVal(data.get("tolerance"), 32);
+        SessionData sess = sid != null ? SESSIONS.get(sid) : null;
+        if (sess == null || pageIndex < 0 || pageIndex >= sess.pages.size()) {
+            sendJson(ex, 400, "{\"error\":\"Invalid session or page index\"}");
+            return;
+        }
+        try {
+            StickerEngine engine = new StickerEngine(300);
+            PageInfo pi = sess.pages.get(pageIndex);
+            BufferedImage src = engine.loadImage(pi.imgFile);
+            BufferedImage clean = engine.removeBackground(src, tolerance);
+            File out = new File(sess.sessionDir, "nobg_page_" + (pageIndex + 1) + ".png");
+            ImageIO.write(clean, "PNG", out);
+            pi.imgFile = out;
+            pi.width = clean.getWidth();
+            pi.height = clean.getHeight();
+            sess.cache.clear();
+            sendJson(ex, 200, "{\"success\":true}");
+        } catch (Exception e) {
+            sendJson(ex, 500, "{\"error\":" + jsonStr(e.getMessage()) + "}");
+        }
+    }
+
+    private static void handleLicense(HttpExchange ex) throws IOException {
+        if ("GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            String json = String.format(Locale.US, "{\"licensed\":%s,\"licensed_to\":%s}",
+                    LICENSE.isLicensed(), jsonStr(LICENSE.getLicensedTo()));
+            sendJson(ex, 200, json);
+            return;
+        }
+        Map<String, String> data = parseFlatJson(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+        String key = data.get("key");
+        if (key != null && LICENSE.activate(key)) {
+            sendJson(ex, 200, "{\"success\":true,\"licensed\":true,\"licensed_to\":" + jsonStr(LICENSE.getLicensedTo()) + "}");
+        } else {
+            sendJson(ex, 400, "{\"error\":\"Invalid license key\"}");
         }
     }
 
@@ -520,6 +594,9 @@ public class StickerWebServer {
     private static void sendText(HttpExchange ex, int code, String body, String ct) throws IOException {
         byte[] b = body.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", ct);
+        ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        ex.getResponseHeaders().set("X-Frame-Options", "SAMEORIGIN");
+        ex.getResponseHeaders().set("Referrer-Policy", "no-referrer");
         ex.sendResponseHeaders(code, b.length);
         try (OutputStream os = ex.getResponseBody()) { os.write(b); }
     }

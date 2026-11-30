@@ -1,6 +1,8 @@
 .venv/
 .vscode/
 java/out/
+dist/
+StickerStudioPro.jar
 app_temp/
 output/
 *.class

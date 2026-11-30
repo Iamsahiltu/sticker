@@ -68,7 +68,13 @@ public class JavaTest {
         assert dxf.length() > 0 && svg.length() > 0 && png.length() > 0;
         assert pdfs.get("combined_pdf").length() > 0 && pdfs.get("cutlines_pdf").length() > 0 && pdfs.get("artwork_pdf").length() > 0;
 
-        // 4. Test Swing Desktop App
+        // 4. Test LicenseManager key generation & verification
+        String k = LicenseManager.generateKey("ALICE");
+        assert LicenseManager.verifyKey(k) : "Generated key must verify";
+        assert !LicenseManager.verifyKey(k.substring(0, k.length() - 1) + "Z") : "Tampered key must fail";
+        assert !LicenseManager.verifyKey("INVALID-KEY") : "Invalid key must fail";
+
+        // 5. Test Swing Desktop App
         SwingUtilities.invokeAndWait(() -> {
             StickerStudioApp app = new StickerStudioApp();
             app.addFiles(new File[]{new File("Untitled design/1.png")});
