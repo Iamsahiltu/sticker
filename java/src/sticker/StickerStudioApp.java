@@ -70,6 +70,12 @@ public class StickerStudioApp extends JFrame {
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1360, 860);
         setMinimumSize(new Dimension(1080, 700));
+        try {
+            File iconFile = new File("static/app_icon.png");
+            if (iconFile.exists()) {
+                setIconImage(javax.imageio.ImageIO.read(iconFile));
+            }
+        } catch (Exception ignored) {}
         getContentPane().setBackground(BG_DARK);
         setLayout(new BorderLayout());
 
