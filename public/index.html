@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sticker Studio Pro v2.0 — Die-Cut Contour &amp; Plotter Sheet Generator</title>
+  <link rel="icon" type="image/png" href="./app_icon.png" />
+  <style>
+    :root {
+      --bg-canvas: #1c1c1c;
+      --bg-panel: #252525;
+      --bg-shell: #2b2b2b;
+      --bg-card: #313131;
+      --border: #3a3a3a;
+      --border-strong: #525252;
+      --accent: #2680eb;
+      --accent-hover: #378ef0;
+      --text-primary: #ebebeb;
+      --text-secondary: #b4b4b4;
+      --text-muted: #8a8a8a;
+      --success: #2d9d78;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+
+    header {
+      background: var(--bg-shell);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 4px;
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 2px 7px;
+      letter-spacing: 0.04em;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 4px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-secondary {
+      background: var(--bg-card);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+    }
+    .btn-secondary:hover { background: #3e3e3e; }
+
+    main {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 64px 24px 72px;
+    }
+
+    .hero {
+      text-align: center;
+      max-width: 720px;
+      margin: 0 auto 52px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 12px;
+      margin-bottom: 20px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+    }
+
+    h1 {
+      font-size: clamp(28px, 5vw, 44px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      margin-bottom: 16px;
+    }
+
+    .hero p {
+      color: var(--text-secondary);
+      font-size: 16px;
+      margin-bottom: 28px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+      margin-bottom: 44px;
+    }
+
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 20px;
+    }
+
+    .card h2 {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-hover);
+      margin-bottom: 10px;
+    }
+
+    .card ul {
+      list-style: none;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+    }
+
+    .card li {
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+    .card li:last-child { border-bottom: none; }
+
+    .quickstart {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 22px 24px;
+    }
+
+    .quickstart h3 {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .quickstart pre {
+      background: #1a1a1a;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 12px 14px;
+      color: #d8d8d8;
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 13px;
+      overflow-x: auto;
+      margin-top: 8px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 12px;
+      padding: 22px;
+    }
+
+    footer a { color: var(--text-secondary); text-decoration: none; }
+    footer a:hover { color: var(--text-primary); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="./app_icon.png" alt="Sticker Studio Pro" />
+      <span>Sticker Studio Pro</span>
+      <span class="badge">v2.0</span>
+    </div>
+    <a class="btn btn-primary" href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">
+      View on GitHub
+    </a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        <span>Pure Java Desktop Application &middot; Zero External Dependencies</span>
+      </div>
+      <h1>Die-Cut Contour &amp; Plotter Sheet Generator</h1>
+      <p>
+        Create print-and-cut sticker sheets, custom text &amp; QR labels, background-removed artwork,
+        and plotter-ready vector exports (PDF, SVG, DXF, PNG, JPG, BMP, ZIP) in one fast Windows desktop app.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/Iamsahiltu/sticker/releases" target="_blank" rel="noopener">
+          Download Release
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">
+          Browse Source Code
+        </a>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h2>UI &amp; Precision Canvas</h2>
+        <ul>
+          <li>Neutral graphite pro theme &amp; crisp vector icons</li>
+          <li>Dark Studio Image Picker with async thumbnails</li>
+          <li>Live mm rulers &amp; print-safe margin guide</li>
+          <li>Vinyl finish preview (Matte, Glossy, Holographic)</li>
+          <li>Zoom-to-cursor &amp; Layers X/Y/W/H inspector</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Creative &amp; Sticker Tools</h2>
+        <ul>
+          <li>Background Remover &amp; Enhancer FX Studios</li>
+          <li>Multi-line gradient text with all system fonts</li>
+          <li>Live Windows font auto-loader &amp; notifications</li>
+          <li>24-color palette &amp; editable #HEX code picker</li>
+          <li>Scannable QR Codes (tel:, SMS, WhatsApp, Wi-Fi)</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Exports &amp; Security</h2>
+        <ul>
+          <li>Print &amp; Cut PDF, Cutlines PDF, Artwork PDF</li>
+          <li>Vector SVG &amp; Dual-Layer KissCut / DieCut SVG</li>
+          <li>AutoCAD DXF, PNG, JPG, BMP, ZIP &amp; Job Ticket</li>
+          <li>AES-256-GCM + PBKDF2 encrypted local storage</li>
+          <li>Unique machine-bound keys &amp; SHA-256 integrity</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="quickstart">
+      <h3>Running Locally on Windows (JDK 27)</h3>
+      <p style="color: var(--text-secondary); font-size: 13.5px;">
+        Sticker Studio Pro is a native desktop application, so clone the repository and run one of the included batch scripts:
+      </p>
+      <pre>git clone https://github.com/Iamsahiltu/sticker.git
+cd sticker
+"Launch Java Desktop App.bat"</pre>
+    </section>
+  </main>
+
+  <footer>
+    Sticker Studio Pro v2.0 &middot; <a href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">github.com/Iamsahiltu/sticker</a>
+  </footer>
+</body>
+</html>
