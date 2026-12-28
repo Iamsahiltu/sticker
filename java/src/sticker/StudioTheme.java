@@ -871,6 +871,67 @@ public final class StudioTheme {
         return s;
     }
 
+    // ── Live System & Per-User Font Auto-Loader + Watcher ────────────
+    private static final java.util.Set<String> REGISTERED_FONT_FILES = new java.util.HashSet<>();
+    private static final java.util.List<java.lang.ref.WeakReference<JComboBox<String>>> LIVE_FONT_COMBOS = new java.util.ArrayList<>();
+
+    /**
+     * Scans Windows system fonts, per-user LocalAppData fonts, and ~/.sticker_studio_pro/fonts
+     * for newly installed .ttf / .otf files and registers them live without restarting Java.
+     * Returns the list of newly loaded font family names.
+     */
+    public static java.util.List<String> scanAndRegisterNewFonts() {
+        java.util.List<String> addedFamilies = new java.util.ArrayList<>();
+        GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+        String localApp = System.getenv("LOCALAPPDATA");
+        String windir = System.getenv("WINDIR");
+        java.util.List<java.io.File> dirs = new java.util.ArrayList<>();
+        if (localApp != null && !localApp.isBlank()) {
+            dirs.add(new java.io.File(localApp, "Microsoft\\Windows\\Fonts"));
+        }
+        dirs.add(new java.io.File(System.getProperty("user.home"), ".sticker_studio_pro\\fonts"));
+        if (windir != null && !windir.isBlank()) {
+            dirs.add(new java.io.File(windir, "Fonts"));
+        }
+        for (java.io.File d : dirs) {
+            if (!d.isDirectory()) continue;
+            java.io.File[] files = d.listFiles((dir, n) -> {
+                String ln = n.toLowerCase(java.util.Locale.US);
+                return ln.endsWith(".ttf") || ln.endsWith(".otf");
+            });
+            if (files == null) continue;
+            for (java.io.File f : files) {
+                String key = f.getAbsolutePath().toLowerCase(java.util.Locale.US) + "|" + f.length() + "|" + f.lastModified();
+                if (!REGISTERED_FONT_FILES.add(key)) continue;
+                try {
+                    Font created = Font.createFont(Font.TRUETYPE_FONT, f);
+                    String fam = created.getFamily();
+                    if (ge.registerFont(created) && fam != null && !fam.isBlank() && !addedFamilies.contains(fam)) {
+                        addedFamilies.add(fam);
+                    }
+                } catch (Exception ignored) {
+                    // Skip unreadable / non-TrueType system font files gracefully
+                }
+            }
+        }
+        if (!addedFamilies.isEmpty()) {
+            SwingUtilities.invokeLater(StudioTheme::refreshAllFontCombos);
+        }
+        return addedFamilies;
+    }
+
+    public static void refreshAllFontCombos() {
+        String[] fonts = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        java.util.Iterator<java.lang.ref.WeakReference<JComboBox<String>>> it = LIVE_FONT_COMBOS.iterator();
+        while (it.hasNext()) {
+            JComboBox<String> cb = it.next().get();
+            if (cb == null) { it.remove(); continue; }
+            Object cur = cb.getSelectedItem();
+            cb.setModel(new DefaultComboBoxModel<>(fonts));
+            if (cur != null) cb.setSelectedItem(cur);
+        }
+    }
+
     public static JComboBox<String> createFontComboBox() {
         String[] fonts = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
         String def = java.util.Arrays.stream(fonts)
@@ -878,6 +939,7 @@ public final class StudioTheme {
                 .findFirst()
                 .orElse(fonts.length > 0 ? fonts[0] : "SansSerif");
         JComboBox<String> cb = createComboBox(fonts, def);
+        LIVE_FONT_COMBOS.add(new java.lang.ref.WeakReference<>(cb));
         cb.setFocusable(true); // Allow arrow keys (Up/Down/PgUp/PgDn) to scroll and preview fonts live
         cb.setPreferredSize(new Dimension(168, 28));
         cb.setMaximumRowCount(14);
@@ -1052,12 +1114,14 @@ public final class StudioTheme {
     public static JSlider createSlider(int min, int max, int value) {
         JSlider sl = new JSlider(min, max, value);
         sl.setOpaque(false);
+        sl.setDoubleBuffered(true);
         sl.setFocusable(false);
         sl.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         sl.setUI(new javax.swing.plaf.basic.BasicSliderUI(sl) {
             @Override public void paintTrack(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
-                enableAA(g2);
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_NORMALIZE);
                 int cy = trackRect.y + trackRect.height / 2;
                 g2.setColor(BG_INPUT);
                 g2.fillRoundRect(trackRect.x, cy - 3, trackRect.width, 6, 6, 6);
@@ -1068,15 +1132,19 @@ public final class StudioTheme {
             }
             @Override public void paintThumb(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
-                enableAA(g2);
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_NORMALIZE);
                 int cx = thumbRect.x + thumbRect.width / 2;
                 int cy = thumbRect.y + thumbRect.height / 2;
                 g2.setColor(Color.WHITE);
                 g2.fillOval(cx - 7, cy - 7, 14, 14);
                 g2.setColor(ACCENT_HOVER);
-                g2.setStroke(new BasicStroke(1.8f));
+                g2.setStroke(new BasicStroke(1.6f));
                 g2.drawOval(cx - 7, cy - 7, 14, 14);
                 g2.dispose();
+            }
+            @Override public void paintFocus(Graphics g) {
+                // Keep thumb crisp without dotted Metal focus halo
             }
         });
         return sl;

@@ -542,68 +542,135 @@ public class StickerEngine {
             double smoothTolMm,
             String joinStyle
     ) {
-        double offsetPx = mmToPx(offsetMm, dpi);
+        if (contours == null || contours.isEmpty()) return Collections.emptyList();
+        double offsetPx = Math.max(0.0, mmToPx(offsetMm, dpi));
         double tolPx = Math.max(0.5, mmToPx(smoothTolMm, dpi));
+
+        // If no offset requested, just return simplified outer contours cleanly
+        if (offsetPx < 0.5) {
+            List<List<Point2D.Double>> simple = new ArrayList<>();
+            for (List<Point2D.Double> c : contours) {
+                if (c.size() >= 3) {
+                    List<Point2D.Double> s = simplifyClosedRing(c, tolPx);
+                    if (s.size() >= 3 && Math.abs(signedArea(s)) > 1.0) simple.add(s);
+                }
+            }
+            return simple;
+        }
+
+        // Rasterize contours + stroke onto a clean binary mask (avoids Java's buggy Area.add horizontal scanline glitches!)
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
+        for (List<Point2D.Double> c : contours) {
+            for (Point2D.Double pt : c) {
+                if (pt.x < minX) minX = pt.x;
+                if (pt.y < minY) minY = pt.y;
+                if (pt.x > maxX) maxX = pt.x;
+                if (pt.y > maxY) maxY = pt.y;
+            }
+        }
+        int pad = (int) Math.ceil(offsetPx) + 4;
+        int ox = (int) Math.floor(minX) - pad;
+        int oy = (int) Math.floor(minY) - pad;
+        int bw = Math.max(4, (int) Math.ceil(maxX - minX) + pad * 2 + 2);
+        int bh = Math.max(4, (int) Math.ceil(maxY - minY) + pad * 2 + 2);
+
         int join = BasicStroke.JOIN_ROUND;
         if ("mitre".equals(joinStyle)) join = BasicStroke.JOIN_MITER;
         else if ("bevel".equals(joinStyle)) join = BasicStroke.JOIN_BEVEL;
 
-        Area combined = new Area();
+        BufferedImage maskImg = new BufferedImage(bw, bh, BufferedImage.TYPE_BYTE_GRAY);
+        Graphics2D g = maskImg.createGraphics();
+        g.setColor(Color.BLACK);
+        g.fillRect(0, 0, bw, bh);
+        g.setColor(Color.WHITE);
+        g.translate(-ox, -oy);
+        BasicStroke stroke = new BasicStroke((float) (offsetPx * 2.0), BasicStroke.CAP_ROUND, join, 10.0f);
         for (List<Point2D.Double> c : contours) {
             if (c.size() < 3) continue;
-            List<Point2D.Double> simp = simplifyClosedRing(c, tolPx);
-            Path2D.Double p = toPath(simp);
-            p.setWindingRule(Path2D.WIND_NON_ZERO);
-            Area a = new Area(p);
-            if (offsetPx > 0.1) {
-                BasicStroke stroke = new BasicStroke((float) (offsetPx * 2.0), BasicStroke.CAP_ROUND, join, 10.0f);
-                a.add(new Area(stroke.createStrokedShape(p)));
-            }
-            combined.add(a);
+            Path2D.Double p = toPath(simplifyClosedRing(c, Math.max(0.5, tolPx * 0.6)));
+            g.fill(p);
+            g.setStroke(stroke);
+            g.draw(p);
         }
+        g.dispose();
 
-        List<List<Point2D.Double>> allRings = new ArrayList<>();
-        PathIterator it = combined.getPathIterator(null, Math.max(0.5, tolPx * 0.5));
-        double[] coords = new double[6];
-        List<Point2D.Double> cur = null;
-        while (!it.isDone()) {
-            int type = it.currentSegment(coords);
-            if (type == PathIterator.SEG_MOVETO) {
-                cur = new ArrayList<>();
-                cur.add(new Point2D.Double(coords[0], coords[1]));
-            } else if (type == PathIterator.SEG_LINETO && cur != null) {
-                Point2D.Double pt = new Point2D.Double(coords[0], coords[1]);
-                if (cur.isEmpty() || cur.get(cur.size() - 1).distanceSq(pt) > 0.01) {
-                    cur.add(pt);
-                }
-            } else if (type == PathIterator.SEG_CLOSE && cur != null) {
-                if (cur.size() >= 3) {
-                    List<Point2D.Double> cleaned = simplifyClosedRing(cur, Math.max(0.4, tolPx * 0.35));
-                    if (cleaned.size() >= 3 && Math.abs(signedArea(cleaned)) > 1.0) {
-                        allRings.add(cleaned);
+        // Extract clean binary mask & fill any internal holes so only pure outer sticker cutlines remain
+        boolean[][] dilated = new boolean[bh][bw];
+        for (int y = 0; y < bh; y++) {
+            for (int x = 0; x < bw; x++) {
+                dilated[y][x] = (maskImg.getRaster().getSample(x, y, 0) > 127);
+            }
+        }
+        fillInternalHoles(dilated, bw, bh);
+
+        // Trace guaranteed-simple outer boundary per connected component and shift back to original coords
+        boolean[][] visited = new boolean[bh][bw];
+        List<List<Point2D.Double>> outerOnly = new ArrayList<>();
+        int[] dxs = { 1, -1, 0, 0 }, dys = { 0, 0, 1, -1 };
+        for (int sy = 0; sy < bh; sy++) {
+            for (int sx = 0; sx < bw; sx++) {
+                if (!dilated[sy][sx] || visited[sy][sx]) continue;
+                ArrayDeque<int[]> q = new ArrayDeque<>();
+                q.add(new int[] { sx, sy });
+                visited[sy][sx] = true;
+                List<int[]> comp = new ArrayList<>();
+                while (!q.isEmpty()) {
+                    int[] pt = q.poll();
+                    comp.add(pt);
+                    for (int d = 0; d < 4; d++) {
+                        int nx = pt[0] + dxs[d], ny = pt[1] + dys[d];
+                        if (nx >= 0 && nx < bw && ny >= 0 && ny < bh && dilated[ny][nx] && !visited[ny][nx]) {
+                            visited[ny][nx] = true;
+                            q.add(new int[] { nx, ny });
+                        }
                     }
                 }
-                cur = null;
+                if (comp.size() < 16) continue;
+                List<Point2D.Double> loop = traceOuterBoundary(dilated, comp, bw, bh);
+                if (loop.size() >= 3) {
+                    List<Point2D.Double> simp = simplifyClosedRing(loop, Math.max(0.5, tolPx * 0.5));
+                    if (simp.size() >= 3 && Math.abs(signedArea(simp)) > 4.0) {
+                        List<Point2D.Double> shifted = new ArrayList<>(simp.size());
+                        for (Point2D.Double pt : simp) shifted.add(new Point2D.Double(pt.x + ox, pt.y + oy));
+                        outerOnly.add(shifted);
+                    }
+                }
             }
-            it.next();
-        }
-        if (allRings.size() <= 1) return allRings;
-
-        // Keep only outer rings (same winding sign as the largest-area ring)
-        double maxAbsArea = 0;
-        double outerSign = 1.0;
-        for (List<Point2D.Double> r : allRings) {
-            double sa = signedArea(r);
-            if (Math.abs(sa) > maxAbsArea) {
-                maxAbsArea = Math.abs(sa);
-                outerSign = sa >= 0 ? 1.0 : -1.0;
-            }
-        }
-        List<List<Point2D.Double>> outerOnly = new ArrayList<>();
-        for (List<Point2D.Double> r : allRings) {
-            if (signedArea(r) * outerSign > 0) outerOnly.add(r);
         }
         return outerOnly;
+    }
+
+    /**
+     * Flood-fills background from image borders and closes any enclosed internal holes.
+     */
+    private static void fillInternalHoles(boolean[][] mask, int w, int h) {
+        boolean[][] bg = new boolean[h][w];
+        ArrayDeque<int[]> q = new ArrayDeque<>();
+        for (int x = 0; x < w; x++) {
+            if (!mask[0][x] && !bg[0][x]) { bg[0][x] = true; q.add(new int[] { x, 0 }); }
+            if (!mask[h - 1][x] && !bg[h - 1][x]) { bg[h - 1][x] = true; q.add(new int[] { x, h - 1 }); }
+        }
+        for (int y = 0; y < h; y++) {
+            if (!mask[y][0] && !bg[y][0]) { bg[y][0] = true; q.add(new int[] { 0, y }); }
+            if (!mask[y][w - 1] && !bg[y][w - 1]) { bg[y][w - 1] = true; q.add(new int[] { w - 1, y }); }
+        }
+        int[] dxs = { 1, -1, 0, 0 }, dys = { 0, 0, 1, -1 };
+        while (!q.isEmpty()) {
+            int[] p = q.poll();
+            for (int d = 0; d < 4; d++) {
+                int nx = p[0] + dxs[d], ny = p[1] + dys[d];
+                if (nx >= 0 && nx < w && ny >= 0 && ny < h && !mask[ny][nx] && !bg[ny][nx]) {
+                    bg[ny][nx] = true;
+                    q.add(new int[] { nx, ny });
+                }
+            }
+        }
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (!bg[y][x]) mask[y][x] = true;
+            }
+        }
     }
 
     private List<Point2D.Double> simplifyDouglasPeucker(List<Point2D.Double> pts, double eps) {
