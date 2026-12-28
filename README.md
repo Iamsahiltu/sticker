@@ -1,6 +1,11 @@
 # Sticker Studio Pro v2.0 (Java Edition)
 
-Professional die-cut contour & print-and-cut plotter sheet generator built in pure Java (JDK 27, zero external dependencies).
+[![Release](https://img.shields.io/github/v/release/Iamsahiltu/sticker?label=Download&color=2680EB)](https://github.com/Iamsahiltu/sticker/releases/latest)
+[![Build](https://github.com/Iamsahiltu/sticker/actions/workflows/release.yml/badge.svg)](https://github.com/Iamsahiltu/sticker/actions/workflows/release.yml)
+
+Professional die-cut contour & print-and-cut plotter sheet generator built in pure Java (zero external dependencies).
+
+> **Download**: Grab the latest ready-to-run **`StickerStudioPro-Windows-x64.zip`** (standalone `.exe`) or **`StickerStudioPro.jar`** + `.sha256` from the **[GitHub Releases page](https://github.com/Iamsahiltu/sticker/releases/latest)**.
 
 ## Key Features
 - **Pro Graphite Studio UI**: Neutral dark workspace with live **millimeter rulers**, dashed **print-safe margin guide**, **Vinyl Finish Preview** (`Normal`, `Matte`, `Glossy`, `Holographic`), and a custom **Dark Image Picker** (async virtual-thread thumbnails, Quick Access sidebar, live search, format filters).

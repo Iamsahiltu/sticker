@@ -1,0 +1,71 @@
+name: Build & Release Sticker Studio Pro
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Compile Java sources
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "java/out" | Out-Null
+          $src = Get-ChildItem -Path "java/src/sticker/*.java" | Where-Object { $_.Name -ne "JavaTest.java" } | ForEach-Object { $_.FullName }
+          javac -encoding UTF-8 -d "java/out" $src
+
+      - name: Build runnable JAR and SHA-256 checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/input" | Out-Null
+          jar --create --file "dist/input/StickerStudioPro.jar" --main-class sticker.StickerStudioApp -C "java/out" .
+          Copy-Item "dist/input/StickerStudioPro.jar" "dist/StickerStudioPro.jar"
+          (Get-FileHash -Algorithm SHA256 "dist/StickerStudioPro.jar").Hash | Out-File -Encoding ascii "dist/StickerStudioPro.jar.sha256"
+
+      - name: Package Windows app-image (StickerStudioPro.exe)
+        shell: pwsh
+        run: |
+          $iconArg = @()
+          if (Test-Path "static/app_icon.ico") { $iconArg = @("--icon", "static/app_icon.ico") }
+          jpackage --type app-image `
+            --name StickerStudioPro `
+            --app-version 2.0.0 `
+            --vendor "Sticker Studio Pro" `
+            --description "Sticker Studio Pro - Die-Cut Contour and Plotter Sheet Engine" `
+            --copyright "Copyright (c) 2026 Sticker Studio Pro" `
+            @iconArg `
+            --input "dist/input" `
+            --main-jar StickerStudioPro.jar `
+            --main-class sticker.StickerStudioApp `
+            --dest "dist"
+          if (Test-Path "static/app_icon.png") {
+            New-Item -ItemType Directory -Force -Path "dist/StickerStudioPro/static" | Out-Null
+            Copy-Item "static/app_icon.png" "dist/StickerStudioPro/static/app_icon.png"
+          }
+          Compress-Archive -Path "dist/StickerStudioPro" -DestinationPath "dist/StickerStudioPro-Windows-x64.zip" -Force
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          generate_release_notes: true
+          files: |
+            dist/StickerStudioPro.jar
+            dist/StickerStudioPro.jar.sha256
+            dist/StickerStudioPro-Windows-x64.zip
