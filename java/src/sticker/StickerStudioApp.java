@@ -1,13 +1,15 @@
 package sticker;
 
+import sticker.StudioTheme.*;
+
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.dnd.*;
 import java.awt.event.*;
 import java.awt.geom.Point2D;
+import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.Files;
@@ -17,29 +19,63 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+@SuppressWarnings("serial")
 public class StickerStudioApp extends JFrame {
-    private static final Color BG_DARK = new Color(15, 23, 42);
-    private static final Color BG_PANEL = new Color(30, 41, 59);
-    private static final Color BG_CARD = new Color(51, 65, 85);
-    private static final Color ACCENT = new Color(99, 102, 241);
-    private static final Color CYAN = new Color(6, 182, 212);
-    private static final Color TEXT_MUTED = new Color(148, 163, 184);
-
     static class PhotoItem {
         String name;
+        BufferedImage originalImg;
         BufferedImage img;
         int copies = 1;
         String sizeMode = "50 mm";
         Double targetWMm = 50.0;
         int rotationDeg = 0;
         boolean flipH = false;
+        boolean flipV = false;
+
+        PhotoItem copy() {
+            PhotoItem c = new PhotoItem();
+            c.name = this.name;
+            c.originalImg = this.originalImg;
+            c.img = this.img;
+            c.copies = this.copies;
+            c.sizeMode = this.sizeMode;
+            c.targetWMm = this.targetWMm;
+            c.rotationDeg = this.rotationDeg;
+            c.flipH = this.flipH;
+            c.flipV = this.flipV;
+            return c;
+        }
     }
 
     private static final String APP_VERSION = "2.0.0";
+    private static final Map<String, String> PAPER_DIMS = new LinkedHashMap<>();
+    static {
+        PAPER_DIMS.put("A4", "210 × 297 mm");
+        PAPER_DIMS.put("A3", "297 × 420 mm");
+        PAPER_DIMS.put("A3+", "329 × 483 mm");
+        PAPER_DIMS.put("Letter", "216 × 279 mm");
+        PAPER_DIMS.put("Tabloid", "279 × 432 mm");
+        PAPER_DIMS.put("12x12", "305 × 305 mm");
+        PAPER_DIMS.put("12x18", "305 × 457 mm");
+        PAPER_DIMS.put("13x19", "330 × 483 mm");
+    }
+
     private final LicenseManager licenseManager = new LicenseManager();
     private final StickerEngine engine = new StickerEngine(300);
     private final List<PhotoItem> loadedPhotos = new ArrayList<>();
-    private final File outputDir = new File("output");
+    private final Deque<List<PhotoItem>> undoStack = new ArrayDeque<>();
+    private final Deque<List<PhotoItem>> redoStack = new ArrayDeque<>();
+    private final File outputDir = initOutputDir();
+
+    private static File initOutputDir() {
+        File local = new File("output");
+        if (local.mkdirs() || (local.exists() && local.canWrite()))
+            return local;
+        File docs = new File(System.getProperty("user.home"), "Documents/StickerStudioPro_Output");
+        docs.mkdirs();
+        return docs;
+    }
+
     private final AtomicInteger processGen = new AtomicInteger(0);
 
     private List<StickerEngine.SheetPage> multiPages = new ArrayList<>();
@@ -53,11 +89,26 @@ public class StickerStudioApp extends JFrame {
 
     // Controls
     private JPanel photosContainer;
-    private JComboBox<String> cmbMode, cmbJoin, cmbPreset, cmbDpi, cmbPlacement;
-    private JSpinner spnAlpha, spnBg, spnMinArea, spnOffset, spnSmooth, spnBleed, spnSpacing, spnMargin, spnCustomW, spnCustomH;
-    private JCheckBox chkFillHoles, chkRegMarks, chkSheetMode, chkAutoRotate, chkFillSpace;
-    private JLabel lblStatus, lblZoom, lblPageInfo;
-    private JButton btnLicense, btnPrevPage, btnNextPage, btnRotateSelected, btnFlipHSelected, btnFlipVSelected;
+    private boolean syncingCanvasSize = false;
+    private boolean dirty = false;
+    private boolean autoSaveEnabled = true;
+    private javax.swing.Timer autoSaveTimer;
+    private JPanel customSizeRows;
+    private JLabel lblPhotoCount, lblStatus, lblStatusDot, lblZoom, lblPageInfo, lblSheetSpec, lblUsageBadge;
+    private JProgressBar progressBar;
+    private StudioButton btnUndo, btnRedo, btnSave, btnAutoSave;
+    private JComboBox<String> cmbMode, cmbJoin, cmbPreset, cmbDpi;
+    private String placementMode = "Automatic";
+    private StudioSegmentedControl segPlacement;
+    private JSpinner spnAlpha, spnBg, spnMinArea, spnOffset, spnSmooth, spnBleed, spnSpacing, spnMargin, spnCustomW,
+            spnCustomH;
+    private StudioToggle chkFillHoles, chkRegMarks, chkSheetMode, chkAutoRotate, chkFillSpace;
+    private StudioButton btnLicense, btnPrevPage, btnNextPage, btnRotateSelected, btnFlipHSelected, btnFlipVSelected;
+    private String finishMode = "Normal";
+    private JComboBox<String> cmbFinish;
+    private Integer snapGuideX = null, snapGuideY = null;
+    private StudioButton btnAutoAlign, btnFillSpace, btnCanvasSize;
+    private final List<StudioBadge> proBadges = new ArrayList<>();
     private CanvasPanel canvasPanel;
     private int selectedStickerIdx = -1;
 
@@ -66,24 +117,38 @@ public class StickerStudioApp extends JFrame {
 
     public StickerStudioApp() {
         super("Sticker Studio Pro v" + APP_VERSION);
+        StudioTheme.applyGlobalDefaults();
         outputDir.mkdirs();
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(1360, 860);
-        setMinimumSize(new Dimension(1080, 700));
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        setSize(1400, 880);
+        setMinimumSize(new Dimension(1120, 700));
         try {
             File iconFile = new File("static/app_icon.png");
             if (iconFile.exists()) {
                 setIconImage(javax.imageio.ImageIO.read(iconFile));
             }
-        } catch (Exception ignored) {}
-        getContentPane().setBackground(BG_DARK);
+        } catch (Exception ignored) {
+        }
+
+        getContentPane().setBackground(StudioTheme.BG_CANVAS);
         setLayout(new BorderLayout());
 
         add(buildHeader(), BorderLayout.NORTH);
-        add(buildSidebar(), BorderLayout.WEST);
-        add(buildCanvasArea(), BorderLayout.CENTER);
+        add(buildLeftRail(), BorderLayout.WEST);
+        add(buildCenterViewport(), BorderLayout.CENTER);
+        add(buildRightInspector(), BorderLayout.EAST);
+
         bindShortcuts();
+        loadPreferences();
+        initAutoSave();
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                handleWindowClosing();
+            }
+        });
         refreshLicenseUI();
+        updateSheetSpecBadge();
         setLocationRelativeTo(null);
     }
 
@@ -92,224 +157,1537 @@ public class StickerStudioApp extends JFrame {
         InputMap im = root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
         ActionMap am = root.getActionMap();
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK), "open");
-        am.put("open", new AbstractAction() { public void actionPerformed(ActionEvent e) { openFiles(); } });
+        am.put("open", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                openFiles();
+            }
+        });
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK), "savePng");
-        am.put("savePng", new AbstractAction() { public void actionPerformed(ActionEvent e) { exportPng(); } });
+        am.put("savePng", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                performManualSave();
+            }
+        });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
+                "saveAsPng");
+        am.put("saveAsPng", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                openSaveAsDialog();
+            }
+        });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_A, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
+                "toggleAutoSave");
+        am.put("toggleAutoSave", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                toggleAutoSave();
+            }
+        });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_P, InputEvent.CTRL_DOWN_MASK), "printSheet");
+        am.put("printSheet", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                printCurrentSheet();
+            }
+        });
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_E, InputEvent.CTRL_DOWN_MASK), "exportZip");
-        am.put("exportZip", new AbstractAction() { public void actionPerformed(ActionEvent e) { exportZip(); } });
+        am.put("exportZip", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                exportZip();
+            }
+        });
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_0, InputEvent.CTRL_DOWN_MASK), "zoomFit");
-        am.put("zoomFit", new AbstractAction() { public void actionPerformed(ActionEvent e) { zoomFit(); } });
+        am.put("zoomFit", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                zoomFit();
+            }
+        });
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_R, 0), "rotateSelected");
-        am.put("rotateSelected", new AbstractAction() { public void actionPerformed(ActionEvent e) { rotateSelectedSticker(); } });
+        am.put("rotateSelected", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                rotateSelectedSticker();
+            }
+        });
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_F, 0), "flipHSelected");
-        am.put("flipHSelected", new AbstractAction() { public void actionPerformed(ActionEvent e) { flipSelectedSticker(true, false); } });
+        am.put("flipHSelected", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                flipSelectedSticker(true, false);
+            }
+        });
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_V, 0), "flipVSelected");
-        am.put("flipVSelected", new AbstractAction() { public void actionPerformed(ActionEvent e) { flipSelectedSticker(false, true); } });
+        am.put("flipVSelected", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                flipSelectedSticker(false, true);
+            }
+        });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK), "undo");
+        am.put("undo", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                performUndo();
+            }
+        });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_Y, InputEvent.CTRL_DOWN_MASK), "redo");
+        am.put("redo", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                performRedo();
+            }
+        });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_D, InputEvent.CTRL_DOWN_MASK), "duplicateSticker");
+        am.put("duplicateSticker", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                duplicateSelectedSticker();
+            }
+        });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "deleteSticker");
+        am.put("deleteSticker", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                deleteSelectedSticker();
+            }
+        });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "deleteSticker");
     }
 
+    // ── Header Bar ───────────────────────────────────────────────────
     private JPanel buildHeader() {
         JPanel hdr = new JPanel(new BorderLayout());
-        hdr.setBackground(BG_PANEL);
-        hdr.setBorder(new EmptyBorder(10, 16, 10, 16));
+        hdr.setBackground(StudioTheme.BG_SHELL);
+        hdr.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(10, 16, 10, 16)));
 
-        JLabel title = new JLabel("✂  Sticker Studio Pro  v" + APP_VERSION);
-        title.setForeground(Color.WHITE);
-        title.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        hdr.add(title, BorderLayout.WEST);
+        // Brand mark + title + version badge
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        left.setOpaque(false);
+        left.add(buildBrandIcon(28));
 
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JLabel title = new JLabel("Sticker Studio Pro");
+        title.setForeground(StudioTheme.TEXT_PRIMARY);
+        title.setFont(StudioTheme.FONT_TITLE);
+        left.add(title);
+
+        StudioBadge ver = new StudioBadge("v2.0", StudioTheme.BG_CARD, StudioTheme.TEXT_SECONDARY, StudioTheme.BORDER);
+        left.add(ver);
+
+        // Right toolbar actions
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         right.setOpaque(false);
-        JButton btnAdd = mkBtn("+ Add Photos", ACCENT, e -> openFiles());
-        JButton btnBgRem = mkBtn("🪄 BG Remover (Pro)", new Color(139, 92, 246), e -> openBgRemover());
-        JButton btnEnh = mkBtn("✨ Enhancer (Pro)", new Color(236, 72, 153), e -> openEnhancer());
-        JButton btnOut = mkBtn("📁 Output Folder", BG_CARD, e -> openOutputFolder());
-        btnLicense = mkBtn("🔑 Trial", new Color(245, 158, 11), e -> openLicenseDialog());
-        JButton btnAbout = mkBtn("ℹ️ About", BG_CARD, e -> openAboutDialog());
-        right.add(btnAdd);
+
+        StudioButton btnBgRem = new StudioButton("BG Cut", IconKind.MAGIC, ButtonVariant.SECONDARY);
+        btnBgRem.setMargin(new Insets(0, 8, 0, 8));
+        btnBgRem.setToolTipText("Background Remover Studio (Pro)");
+        btnBgRem.addActionListener(e -> openBgRemover());
+
+        StudioButton btnEnh = new StudioButton("FX", IconKind.SPARKLE, ButtonVariant.SECONDARY);
+        btnEnh.setMargin(new Insets(0, 8, 0, 8));
+        btnEnh.setToolTipText("Enhancer & Effects Studio (Pro)");
+        btnEnh.addActionListener(e -> openEnhancer());
+
+        StudioButton btnOut = new StudioButton("", IconKind.FOLDER, ButtonVariant.GHOST);
+        btnOut.setPreferredSize(new Dimension(30, 30));
+        btnOut.setMargin(new Insets(0, 0, 0, 0));
+        btnOut.setToolTipText("Open output folder");
+        btnOut.addActionListener(e -> openOutputFolder());
+
+        btnLicense = new StudioButton("License", IconKind.KEY, ButtonVariant.SECONDARY);
+        btnLicense.setPreferredSize(new Dimension(92, 30));
+        btnLicense.setMargin(new Insets(0, 8, 0, 8));
+        btnLicense.setToolTipText("View or activate Pro license key");
+        btnLicense.addActionListener(e -> openLicenseDialog());
+
+        StudioButton btnAbout = new StudioButton("", IconKind.INFO, ButtonVariant.GHOST);
+        btnAbout.setToolTipText("About & Shortcuts");
+        btnAbout.setPreferredSize(new Dimension(30, 30));
+        btnAbout.setMargin(new Insets(0, 0, 0, 0));
+        btnAbout.addActionListener(e -> openAboutDialog());
+
+        StudioButton btnAdd = new StudioButton("Add Photos", IconKind.PLUS, ButtonVariant.PRIMARY);
+        btnAdd.setMargin(new Insets(0, 10, 0, 10));
+        btnAdd.setToolTipText("Add sticker images (Ctrl+O)");
+        btnAdd.addActionListener(e -> openFiles());
+
+        btnUndo = iconBtn(IconKind.UNDO, "Undo (Ctrl+Z)");
+        btnUndo.setEnabled(false);
+        btnUndo.addActionListener(e -> performUndo());
+        btnRedo = iconBtn(IconKind.REDO, "Redo (Ctrl+Y)");
+        btnRedo.setEnabled(false);
+        btnRedo.addActionListener(e -> performRedo());
+
+        btnSave = new StudioButton("Save", IconKind.SAVE, ButtonVariant.SECONDARY);
+        btnSave.setPreferredSize(new Dimension(74, 30));
+        btnSave.setMargin(new Insets(0, 8, 0, 8));
+        btnSave.setToolTipText("Save & choose file extension (PDF, PNG, JPG, BMP, SVG, DXF, ZIP) · Ctrl+Shift+S");
+        btnSave.addActionListener(e -> openSaveAsDialog());
+
+        btnAutoSave = new StudioButton("Auto", IconKind.SAVE, ButtonVariant.ACCENT_SOFT);
+        btnAutoSave.setPreferredSize(new Dimension(72, 30));
+        btnAutoSave.setMargin(new Insets(0, 8, 0, 8));
+        btnAutoSave.setToolTipText("Auto-Save: ON — Click or press Ctrl+Shift+A to toggle");
+        btnAutoSave.addActionListener(e -> toggleAutoSave());
+
+        StudioButton btnText = new StudioButton("Text", IconKind.PLUS, ButtonVariant.SECONDARY);
+        btnText.setMargin(new Insets(0, 8, 0, 8));
+        btnText.setToolTipText("Create a custom die-cut Text / Label sticker");
+        btnText.addActionListener(e -> openTextStickerDialog());
+
+        StudioButton btnShape = new StudioButton("Shapes", IconKind.FILL, ButtonVariant.SECONDARY);
+        btnShape.setMargin(new Insets(0, 8, 0, 8));
+        btnShape.setToolTipText("Crop photo into Circle, Heart, Star, Hexagon, or Rounded Square");
+        btnShape.addActionListener(e -> openShapeCropDialog());
+
+        StudioButton btnCost = new StudioButton("More", IconKind.SLIDERS, ButtonVariant.GHOST);
+        btnCost.setMargin(new Insets(0, 8, 0, 8));
+        btnCost.setToolTipText("More tools: Barcode, Curved Text, Batch Labels, Project (.ssp), Job Ticket & Cost");
+        btnCost.addActionListener(e -> showMoreToolsMenu(btnCost));
+
+        right.add(btnUndo);
+        right.add(btnRedo);
+        right.add(btnSave);
+        right.add(btnAutoSave);
+        right.add(Box.createHorizontalStrut(4));
+        right.add(btnText);
+        right.add(btnShape);
         right.add(btnBgRem);
         right.add(btnEnh);
+        right.add(btnCost);
         right.add(btnOut);
+        right.add(Box.createHorizontalStrut(4));
         right.add(btnLicense);
         right.add(btnAbout);
+        right.add(Box.createHorizontalStrut(4));
+        right.add(btnAdd);
+
+        hdr.add(left, BorderLayout.WEST);
         hdr.add(right, BorderLayout.EAST);
         return hdr;
     }
 
-    private JScrollPane buildSidebar() {
-        JPanel sb = new JPanel();
-        sb.setLayout(new BoxLayout(sb, BoxLayout.Y_AXIS));
-        sb.setBackground(BG_PANEL);
-        sb.setBorder(new EmptyBorder(8, 10, 12, 10));
+    private JLabel buildBrandIcon(int size) {
+        try {
+            File iconFile = new File("static/app_icon.png");
+            if (iconFile.exists()) {
+                Image img = javax.imageio.ImageIO.read(iconFile).getScaledInstance(size, size, Image.SCALE_SMOOTH);
+                return new JLabel(new ImageIcon(img));
+            }
+        } catch (Exception ignored) {
+        }
+        JLabel badge = new JLabel(new VectorIcon(IconKind.SCISSORS, 16, Color.WHITE)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                StudioTheme.enableAA(g2);
+                g2.setColor(StudioTheme.ACCENT);
+                g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 8, 8));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        badge.setPreferredSize(new Dimension(size, size));
+        badge.setHorizontalAlignment(SwingConstants.CENTER);
+        return badge;
+    }
 
-        sb.add(sectionHeader("🖼️ Photos & Graphics"));
+    // ── Left Rail: Photos Queue ──────────────────────────────────────
+    private JPanel buildLeftRail() {
+        JPanel rail = new JPanel(new BorderLayout());
+        rail.setPreferredSize(new Dimension(314, 0));
+        rail.setBackground(StudioTheme.BG_PANEL);
+        rail.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, StudioTheme.BORDER));
+
+        JPanel top = new JPanel(new BorderLayout(0, 6));
+        top.setOpaque(false);
+        top.setBorder(new EmptyBorder(12, 12, 10, 12));
+
+        JPanel hdrRow = new JPanel(new BorderLayout());
+        hdrRow.setOpaque(false);
+
+        JPanel titleRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
+        titleRow.setOpaque(false);
+        JLabel hdr = new JLabel("PHOTOS");
+        hdr.setFont(StudioTheme.FONT_MICRO);
+        hdr.setForeground(StudioTheme.TEXT_SECONDARY);
+        lblPhotoCount = new JLabel("0");
+        lblPhotoCount.setFont(StudioTheme.FONT_MICRO);
+        lblPhotoCount.setForeground(StudioTheme.ACCENT_HOVER);
+        titleRow.add(hdr);
+        titleRow.add(lblPhotoCount);
+
+        StudioButton btnClear = new StudioButton("Clear", IconKind.TRASH, ButtonVariant.GHOST);
+        btnClear.setFont(StudioTheme.FONT_SMALL);
+        btnClear.setPreferredSize(new Dimension(68, 26));
+        btnClear.setMargin(new Insets(0, 6, 0, 6));
+        btnClear.addActionListener(e -> clearAllPhotos());
+        hdrRow.add(titleRow, BorderLayout.WEST);
+        hdrRow.add(btnClear, BorderLayout.EAST);
+
+        // Batch resize all photos in one click
+        JPanel batchRow = new JPanel(new BorderLayout(6, 0));
+        batchRow.setOpaque(false);
+        JLabel batchLbl = new JLabel("Set all sizes:");
+        batchLbl.setFont(StudioTheme.FONT_MICRO);
+        batchLbl.setForeground(StudioTheme.TEXT_MUTED);
+        JComboBox<String> cmbBatchSize = StudioTheme.createComboBox(
+                new String[] { "30 mm", "50 mm", "75 mm", "100 mm", "Original", "Custom mm" }, "50 mm");
+        cmbBatchSize.setFont(StudioTheme.FONT_SMALL);
+        cmbBatchSize.setPreferredSize(new Dimension(102, 24));
+        cmbBatchSize.setToolTipText("Apply this width to all loaded photos at once");
+        cmbBatchSize.addActionListener(e -> {
+            if (loadedPhotos.isEmpty())
+                return;
+            String sel = (String) cmbBatchSize.getSelectedItem();
+            Double target;
+            if ("30 mm".equals(sel))
+                target = 30.0;
+            else if ("50 mm".equals(sel))
+                target = 50.0;
+            else if ("75 mm".equals(sel))
+                target = 75.0;
+            else if ("100 mm".equals(sel))
+                target = 100.0;
+            else if ("Original".equals(sel))
+                target = null;
+            else if ("Custom mm".equals(sel)) {
+                String ans = JOptionPane.showInputDialog(this, "Set width (mm) for ALL photos:", "50.0");
+                if (ans == null || ans.isBlank())
+                    return; // Cancelled — do NOT modify photos!
+                try {
+                    double v = Double.parseDouble(ans.trim());
+                    if (v <= 0)
+                        return;
+                    target = v;
+                } catch (NumberFormatException ex) {
+                    setStatus("Invalid width entered — batch resize cancelled", StudioTheme.WARNING);
+                    return;
+                }
+            } else {
+                return;
+            }
+            pushUndo();
+            for (PhotoItem it : loadedPhotos) {
+                it.sizeMode = sel;
+                it.targetWMm = target;
+            }
+            manualPlacements.clear();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Resized all " + loadedPhotos.size() + " photo(s) to "
+                    + (target != null ? target + " mm" : "Original"), StudioTheme.SUCCESS);
+        });
+        batchRow.add(batchLbl, BorderLayout.WEST);
+        batchRow.add(cmbBatchSize, BorderLayout.EAST);
+
+        top.add(hdrRow, BorderLayout.NORTH);
+        top.add(batchRow, BorderLayout.SOUTH);
+
         photosContainer = new JPanel();
         photosContainer.setLayout(new BoxLayout(photosContainer, BoxLayout.Y_AXIS));
         photosContainer.setOpaque(false);
-        sb.add(photosContainer);
+        photosContainer.setBorder(new EmptyBorder(2, 10, 10, 10));
 
-        JPanel pBtns = new JPanel(new GridLayout(1, 2, 6, 0));
-        pBtns.setOpaque(false);
-        pBtns.setMaximumSize(new Dimension(360, 32));
-        pBtns.add(mkBtn("+ Add More", ACCENT, e -> openFiles()));
-        pBtns.add(mkBtn("Clear All", BG_CARD, e -> clearAllPhotos()));
-        sb.add(pBtns);
+        JScrollPane sp = new JScrollPane(photosContainer);
+        StudioTheme.styleScrollPane(sp);
+        sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(false);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(10, 12, 12, 12)));
+        StudioButton addMore = new StudioButton("Add Photos", IconKind.PLUS, ButtonVariant.ACCENT_SOFT);
+        addMore.setPreferredSize(new Dimension(0, 34));
+        addMore.addActionListener(e -> openFiles());
+        footer.add(addMore, BorderLayout.CENTER);
+
+        rail.add(top, BorderLayout.NORTH);
+        rail.add(sp, BorderLayout.CENTER);
+        rail.add(footer, BorderLayout.SOUTH);
+
         renderPhotosList();
+        return rail;
+    }
 
-        sb.add(sectionHeader("🔍 Boundary Detection"));
-        cmbMode = addCombo(sb, "Detection Mode", new String[]{"auto", "alpha", "white_bg"}, "auto");
-        spnAlpha = addSpinner(sb, "Alpha Threshold", 10.0, 0.0, 255.0, 5.0);
-        spnBg = addSpinner(sb, "Background Cutoff", 240.0, 100.0, 255.0, 2.0);
-        spnMinArea = addSpinner(sb, "Min Area (mm²)", 5.0, 0.5, 50.0, 0.5);
-        chkFillHoles = addCheck(sb, "Fill internal holes", true);
+    // ── Center Viewport: Toolbar + Canvas + Status Bar ───────────────
+    private JPanel buildCenterViewport() {
+        JPanel center = new JPanel(new BorderLayout());
+        center.setBackground(StudioTheme.BG_CANVAS);
 
-        sb.add(sectionHeader("✂️ Cutline Geometry"));
-        spnOffset = addSpinner(sb, "Cutline Offset (mm)", 2.0, 0.0, 15.0, 0.5);
-        spnSmooth = addSpinner(sb, "Smoothing (mm)", 0.2, 0.05, 2.0, 0.05);
-        spnBleed = addSpinner(sb, "Artwork Bleed (mm)", 0.0, 0.0, 5.0, 0.5);
-        cmbJoin = addCombo(sb, "Corner Style", new String[]{"round", "mitre", "bevel"}, "round");
+        // Toolbar
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.setBackground(StudioTheme.BG_SHELL);
+        bar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(6, 12, 6, 12)));
 
-        sb.add(sectionHeader("📄 Sheet & Page Layout"));
-        chkSheetMode = addCheck(sb, "Pack onto Print & Cut Sheet", true);
-        cmbDpi = addCombo(sb, "Print DPI", new String[]{"300 DPI", "150 DPI", "600 DPI"}, "300 DPI");
-        cmbPreset = addCombo(sb, "Page Size", new String[]{"A4", "A3", "A3+", "Letter", "Tabloid", "12x12", "12x18", "13x19", "Custom"}, "A4");
-        spnCustomW = addSpinner(sb, "Custom Width (mm)", 304.8, 50.0, 2000.0, 1.0);
-        spnCustomH = addSpinner(sb, "Custom Height (mm)", 457.2, 50.0, 2000.0, 1.0);
-        spnSpacing = addSpinner(sb, "Sticker Spacing (mm)", 5.0, 1.0, 30.0, 0.5);
-        spnMargin = addSpinner(sb, "Sheet Margin (mm)", 10.0, 2.0, 40.0, 1.0);
-        chkRegMarks = addCheck(sb, "Plotter Registration Marks", true);
-        chkAutoRotate = addCheck(sb, "Auto-Rotate 90° to Fit Sheet", true);
-        chkFillSpace = addCheck(sb, "Auto-Fill Empty Space Before Save", true);
-        cmbPlacement = addCombo(sb, "Placement Mode", new String[]{"Automatic", "Manual (Drag)"}, "Automatic");
-        cmbPlacement.addActionListener(e -> {
-            if ("Automatic".equals(cmbPlacement.getSelectedItem())) {
+        // Left: Zoom controls
+        JPanel leftTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        leftTools.setOpaque(false);
+        StudioButton btnZoomOut = iconBtn(IconKind.ZOOM_OUT, "Zoom Out");
+        btnZoomOut.addActionListener(e -> {
+            canvasScale = Math.max(0.05, canvasScale / 1.25);
+            updateZoomLabel();
+            canvasPanel.repaint();
+        });
+        lblZoom = new JLabel("100%", SwingConstants.CENTER);
+        lblZoom.setFont(StudioTheme.FONT_SMALL_BOLD);
+        lblZoom.setForeground(StudioTheme.TEXT_SECONDARY);
+        lblZoom.setPreferredSize(new Dimension(46, 28));
+        StudioButton btnZoomIn = iconBtn(IconKind.ZOOM_IN, "Zoom In");
+        btnZoomIn.addActionListener(e -> {
+            canvasScale = Math.min(5.0, canvasScale * 1.25);
+            updateZoomLabel();
+            canvasPanel.repaint();
+        });
+        StudioButton btnFit = new StudioButton("Fit", IconKind.FIT, ButtonVariant.GHOST);
+        btnFit.setFont(StudioTheme.FONT_SMALL);
+        btnFit.setMargin(new Insets(0, 6, 0, 6));
+        btnFit.setPreferredSize(new Dimension(64, 28));
+        btnFit.setToolTipText("Zoom to fit (Ctrl+0)");
+        btnFit.addActionListener(e -> zoomFit());
+        cmbFinish = StudioTheme.createComboBox(new String[] { "Normal", "Matte", "Glossy", "Holographic" }, "Normal");
+        cmbFinish.setFont(StudioTheme.FONT_SMALL);
+        cmbFinish.setPreferredSize(new Dimension(92, 26));
+        cmbFinish.setToolTipText("Preview vinyl finish overlay (Normal / Matte / Glossy / Holographic)");
+        cmbFinish.addActionListener(e -> {
+            finishMode = String.valueOf(cmbFinish.getSelectedItem());
+            canvasPanel.repaint();
+        });
+        leftTools.add(btnZoomOut);
+        leftTools.add(lblZoom);
+        leftTools.add(btnZoomIn);
+        leftTools.add(btnFit);
+        leftTools.add(toolbarDivider());
+        leftTools.add(cmbFinish);
+
+        // Center: Multi-page switcher
+        JPanel midTools = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 0));
+        midTools.setOpaque(false);
+        btnPrevPage = iconBtn(IconKind.CHEVRON_LEFT, "Previous Page");
+        btnPrevPage.addActionListener(e -> showPage(currentPageIdx - 1));
+        lblPageInfo = new JLabel("Page 1 / 1", SwingConstants.CENTER);
+        lblPageInfo.setFont(StudioTheme.FONT_SMALL_BOLD);
+        lblPageInfo.setForeground(StudioTheme.TEXT_PRIMARY);
+        lblPageInfo.setPreferredSize(new Dimension(76, 28));
+        btnNextPage = iconBtn(IconKind.CHEVRON_RIGHT, "Next Page");
+        btnNextPage.addActionListener(e -> showPage(currentPageIdx + 1));
+        btnPrevPage.setEnabled(false);
+        btnNextPage.setEnabled(false);
+        midTools.add(btnPrevPage);
+        midTools.add(lblPageInfo);
+        midTools.add(btnNextPage);
+        btnCanvasSize = new StudioButton("A4 · 210×297", IconKind.LAYERS, ButtonVariant.SECONDARY);
+        btnCanvasSize.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnCanvasSize.setMargin(new Insets(0, 8, 0, 8));
+        btnCanvasSize.setPreferredSize(new Dimension(126, 28));
+        btnCanvasSize.setToolTipText("Click to edit canvas / paper size, orientation, and DPI");
+        btnCanvasSize.addActionListener(e -> openCanvasSizeDialog());
+
+        // Right: Placement mode + Sticker transforms
+        JPanel rightTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        rightTools.setOpaque(false);
+        segPlacement = new StudioSegmentedControl(new String[] { "Auto", "Manual" }, idx -> {
+            placementMode = idx == 1 ? "Manual (Drag)" : "Automatic";
+            if ("Automatic".equals(placementMode))
                 manualPlacements.clear();
-            }
             runProcessing();
         });
+        segPlacement.setPreferredSize(new Dimension(148, 28));
 
-        sb.add(sectionHeader("💾 Export Cutlines"));
-        sb.add(mkFullBtn("📐 AutoCAD DXF", ACCENT, e -> exportDxf()));
-        sb.add(Box.createVerticalStrut(4));
-        sb.add(mkFullBtn("🔷 Vector SVG", new Color(8, 145, 178), e -> exportSvg()));
-        sb.add(Box.createVerticalStrut(4));
-        sb.add(mkFullBtn("🖨 Print & Cut PDF", new Color(220, 38, 38), e -> exportPdf("combined_pdf", "print_and_cut.pdf")));
-        sb.add(Box.createVerticalStrut(4));
-        sb.add(mkFullBtn("✂ Cutlines-Only PDF", new Color(236, 72, 153), e -> exportPdf("cutlines_pdf", "cutlines_only.pdf")));
-        sb.add(Box.createVerticalStrut(4));
-        sb.add(mkFullBtn("🎨 Artwork-Only PDF", new Color(5, 150, 105), e -> exportPdf("artwork_pdf", "artwork_only.pdf")));
-        sb.add(Box.createVerticalStrut(4));
-        sb.add(mkFullBtn("🖼 Preview PNG", new Color(124, 58, 237), e -> exportPng()));
-        sb.add(Box.createVerticalStrut(4));
-        sb.add(mkFullBtn("📦 Download All ZIP", BG_CARD, e -> exportZip()));
+        btnRotateSelected = iconBtn(IconKind.ROTATE, "Rotate selected sticker 90° (R)");
+        btnRotateSelected.addActionListener(e -> rotateSelectedSticker());
+        btnFlipHSelected = iconBtn(IconKind.FLIP_H, "Flip selected horizontally (F)");
+        btnFlipHSelected.addActionListener(e -> flipSelectedSticker(true, false));
+        btnFlipVSelected = iconBtn(IconKind.FLIP_V, "Flip selected vertically (V)");
+        btnFlipVSelected.addActionListener(e -> flipSelectedSticker(false, true));
+        btnAutoAlign = iconBtn(IconKind.ALIGN, "Center & align cutlines symmetrically");
+        btnAutoAlign.addActionListener(e -> autoAlignCurrentPage());
+        btnFillSpace = new StudioButton("Fill Space", IconKind.FILL, ButtonVariant.ACCENT_SOFT);
+        btnFillSpace.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnFillSpace.setMargin(new Insets(0, 8, 0, 8));
+        btnFillSpace.setPreferredSize(new Dimension(108, 28));
+        btnFillSpace.setToolTipText("Fill remaining paper space with extra copies");
+        btnFillSpace.addActionListener(e -> fillCurrentPageSpace());
 
-        JScrollPane sp = new JScrollPane(sb);
-        sp.setPreferredSize(new Dimension(405, 0));
-        sp.setBorder(null);
-        sp.getVerticalScrollBar().setUnitIncrement(16);
+        rightTools.add(segPlacement);
+        rightTools.add(toolbarDivider());
+        rightTools.add(btnRotateSelected);
+        rightTools.add(btnFlipHSelected);
+        rightTools.add(btnFlipVSelected);
+        rightTools.add(btnAutoAlign);
+        rightTools.add(toolbarDivider());
+        rightTools.add(btnFillSpace);
+
+        bar.add(leftTools, BorderLayout.WEST);
+        bar.add(midTools, BorderLayout.CENTER);
+        bar.add(rightTools, BorderLayout.EAST);
+
+        // Canvas
+        canvasPanel = new CanvasPanel();
+
+        // Thin animated progress bar for background cutline processing
+        progressBar = new JProgressBar();
+        progressBar.setIndeterminate(true);
+        progressBar.setBorderPainted(false);
+        progressBar.setPreferredSize(new Dimension(0, 3));
+        progressBar.setBackground(StudioTheme.BG_SHELL);
+        progressBar.setForeground(StudioTheme.CYAN);
+        progressBar.setVisible(false);
+
+        JPanel topStack = new JPanel(new BorderLayout());
+        topStack.setOpaque(false);
+        topStack.add(bar, BorderLayout.CENTER);
+        topStack.add(progressBar, BorderLayout.SOUTH);
+
+        // Status Bar
+        JPanel statusBar = new JPanel(new BorderLayout());
+        statusBar.setBackground(StudioTheme.BG_SHELL);
+        statusBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(6, 14, 6, 14)));
+
+        JPanel statusLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
+        statusLeft.setOpaque(false);
+        lblStatusDot = new JLabel("●");
+        lblStatusDot.setFont(StudioTheme.font(Font.PLAIN, 10f));
+        lblStatusDot.setForeground(StudioTheme.SUCCESS);
+        lblStatus = new JLabel("Ready — Add photos to begin");
+        lblStatus.setFont(StudioTheme.FONT_SMALL);
+        lblStatus.setForeground(StudioTheme.TEXT_SECONDARY);
+        lblStatus.setBorder(new EmptyBorder(0, 0, 0, 12));
+        statusLeft.add(lblStatusDot);
+        statusLeft.add(lblStatus);
+
+        JPanel statusRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        statusRight.setOpaque(false);
+        lblUsageBadge = new StudioBadge("—", StudioTheme.ACCENT_SOFT, StudioTheme.ACCENT_HOVER, new Color(79, 82, 175));
+        lblSheetSpec = new StudioBadge("A4 · 300 DPI", StudioTheme.BG_CARD, StudioTheme.TEXT_SECONDARY,
+                StudioTheme.BORDER);
+        lblSheetSpec.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        lblSheetSpec.setToolTipText("Click to edit canvas size & DPI");
+        lblSheetSpec.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                openCanvasSizeDialog();
+            }
+        });
+        statusRight.add(lblUsageBadge);
+        statusRight.add(lblSheetSpec);
+
+        statusBar.add(statusLeft, BorderLayout.WEST);
+        statusBar.add(statusRight, BorderLayout.EAST);
+
+        center.add(topStack, BorderLayout.NORTH);
+        center.add(canvasPanel, BorderLayout.CENTER);
+        center.add(statusBar, BorderLayout.SOUTH);
+        return center;
+    }
+
+    // ── Right Inspector: Properties | Export Tabs ────────────────────
+    private JPanel buildRightInspector() {
+        JPanel inspector = new JPanel(new BorderLayout());
+        inspector.setPreferredSize(new Dimension(318, 0));
+        inspector.setBackground(StudioTheme.BG_PANEL);
+        inspector.setBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER));
+
+        CardLayout cardLayout = new CardLayout();
+        JPanel deck = new JPanel(cardLayout);
+        deck.setOpaque(false);
+
+        JPanel tabBar = new JPanel(new BorderLayout());
+        tabBar.setOpaque(false);
+        tabBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(10, 12, 10, 12)));
+        StudioSegmentedControl tabs = new StudioSegmentedControl(new String[] { "Properties", "Export" }, idx -> {
+            cardLayout.show(deck, idx == 0 ? "props" : "export");
+        });
+        tabBar.add(tabs, BorderLayout.CENTER);
+
+        deck.add(buildPropertiesTab(), "props");
+        deck.add(buildExportTab(), "export");
+
+        inspector.add(tabBar, BorderLayout.NORTH);
+        inspector.add(deck, BorderLayout.CENTER);
+        return inspector;
+    }
+
+    private JScrollPane buildPropertiesTab() {
+        JPanel p = new JPanel();
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setOpaque(false);
+        p.setBorder(new EmptyBorder(6, 6, 16, 6));
+
+        // Section 1: Sheet & Page Layout (expanded)
+        CollapsibleSection secSheet = new CollapsibleSection("Sheet & Page Layout", IconKind.LAYERS, true);
+        JPanel sb = secSheet.getBody();
+        chkSheetMode = addToggle(sb, "Pack onto print sheet", true);
+        sb.add(Box.createVerticalStrut(6));
+        cmbDpi = addCombo(sb, "Print DPI", new String[] { "300 DPI", "150 DPI", "600 DPI" }, "300 DPI");
+        cmbDpi.addActionListener(e -> updateSheetSpecBadge());
+        cmbPreset = addCombo(sb, "Page Size",
+                new String[] { "A4", "A3", "A3+", "Letter", "Tabloid", "12x12", "12x18", "13x19", "Custom" }, "A4");
+
+        customSizeRows = new JPanel();
+        customSizeRows.setLayout(new BoxLayout(customSizeRows, BoxLayout.Y_AXIS));
+        customSizeRows.setOpaque(false);
+        spnCustomW = addSpinner(customSizeRows, "Canvas Width (mm)", 210.0, 50.0, 2000.0, 1.0);
+        spnCustomH = addSpinner(customSizeRows, "Canvas Height (mm)", 297.0, 50.0, 2000.0, 1.0);
+
+        JPanel swapRow = new JPanel(new BorderLayout());
+        swapRow.setOpaque(false);
+        swapRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        swapRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        StudioButton btnInlineSwap = new StudioButton("Swap W / H", IconKind.FLIP_H, ButtonVariant.SECONDARY);
+        btnInlineSwap.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnInlineSwap.setPreferredSize(new Dimension(0, 26));
+        btnInlineSwap.setToolTipText("Swap Canvas Width and Height (Portrait ⇄ Landscape)");
+        btnInlineSwap.addActionListener(e -> {
+            double w = ((Number) spnCustomW.getValue()).doubleValue();
+            double h = ((Number) spnCustomH.getValue()).doubleValue();
+            syncingCanvasSize = true;
+            spnCustomW.setValue(h);
+            spnCustomH.setValue(w);
+            cmbPreset.setSelectedItem("Custom");
+            syncingCanvasSize = false;
+            manualPlacements.clear();
+            updateSheetSpecBadge();
+            runProcessing();
+        });
+        swapRow.add(btnInlineSwap, BorderLayout.CENTER);
+        customSizeRows.add(swapRow);
+        customSizeRows.add(Box.createVerticalStrut(6));
+        customSizeRows.setVisible(true);
+        sb.add(customSizeRows);
+
+        javax.swing.event.ChangeListener sizeEditListener = e -> {
+            if (syncingCanvasSize)
+                return;
+            syncingCanvasSize = true;
+            if (!"Custom".equals(cmbPreset.getSelectedItem())) {
+                cmbPreset.setSelectedItem("Custom");
+            }
+            syncingCanvasSize = false;
+            updateSheetSpecBadge();
+        };
+        spnCustomW.addChangeListener(sizeEditListener);
+        spnCustomH.addChangeListener(sizeEditListener);
+
+        cmbPreset.addActionListener(e -> {
+            if (syncingCanvasSize)
+                return;
+            String pr = (String) cmbPreset.getSelectedItem();
+            double[] dims = StickerEngine.PAGE_PRESETS.get(pr);
+            if (dims != null) {
+                syncingCanvasSize = true;
+                spnCustomW.setValue(dims[0]);
+                spnCustomH.setValue(dims[1]);
+                syncingCanvasSize = false;
+            }
+            updateSheetSpecBadge();
+            sb.revalidate();
+        });
+
+        spnSpacing = addSpinner(sb, "Sticker Spacing (mm)", 5.0, 1.0, 30.0, 0.5);
+        spnMargin = addSpinner(sb, "Sheet Margin (mm)", 10.0, 2.0, 40.0, 1.0);
+        sb.add(Box.createVerticalStrut(4));
+        chkRegMarks = addToggle(sb, "Registration marks", true);
+        chkAutoRotate = addToggle(sb, "Auto-rotate 90° to fit", true);
+        chkFillSpace = addToggle(sb, "Auto-fill before export", true);
+
+        // Section 2: Cutline Geometry (expanded)
+        CollapsibleSection secCut = new CollapsibleSection("Cutline Geometry", IconKind.SCISSORS, true);
+        JPanel cb = secCut.getBody();
+        spnOffset = addSpinner(cb, "Cutline Offset (mm)", 2.0, 0.0, 15.0, 0.5);
+        spnSmooth = addSpinner(cb, "Smoothing (mm)", 0.2, 0.05, 2.0, 0.05);
+        spnBleed = addSpinner(cb, "Artwork Bleed (mm)", 0.0, 0.0, 5.0, 0.5);
+        cmbJoin = addCombo(cb, "Corner Style", new String[] { "round", "mitre", "bevel" }, "round");
+
+        // Section 3: Boundary Detection (collapsed by default)
+        CollapsibleSection secDet = new CollapsibleSection("Boundary Detection", IconKind.SLIDERS, false);
+        JPanel db = secDet.getBody();
+        cmbMode = addCombo(db, "Detection Mode", new String[] { "auto", "alpha", "white_bg" }, "auto");
+        spnAlpha = addSpinner(db, "Alpha Threshold", 10.0, 0.0, 255.0, 5.0);
+        spnBg = addSpinner(db, "Background Cutoff", 240.0, 100.0, 255.0, 2.0);
+        spnMinArea = addSpinner(db, "Min Area (mm²)", 5.0, 0.5, 50.0, 0.5);
+        db.add(Box.createVerticalStrut(4));
+        chkFillHoles = addToggle(db, "Fill internal holes", true);
+
+        p.add(secSheet);
+        p.add(StudioTheme.hairline());
+        p.add(secCut);
+        p.add(StudioTheme.hairline());
+        p.add(secDet);
+        p.add(Box.createVerticalStrut(10));
+        JPanel resetWrap = new JPanel(new BorderLayout());
+        resetWrap.setOpaque(false);
+        resetWrap.setBorder(new EmptyBorder(0, 8, 0, 8));
+        resetWrap.setAlignmentX(Component.LEFT_ALIGNMENT);
+        resetWrap.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        StudioButton btnResetDefaults = new StudioButton("Reset Layout Defaults", IconKind.UNDO, ButtonVariant.GHOST);
+        btnResetDefaults.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnResetDefaults.addActionListener(e -> {
+            syncingCanvasSize = true;
+            cmbPreset.setSelectedItem("A4");
+            spnCustomW.setValue(210.0);
+            spnCustomH.setValue(297.0);
+            cmbDpi.setSelectedItem("300 DPI");
+            spnOffset.setValue(2.0);
+            spnSmooth.setValue(0.2);
+            spnBleed.setValue(0.0);
+            cmbJoin.setSelectedItem("round");
+            spnSpacing.setValue(5.0);
+            spnMargin.setValue(10.0);
+            chkRegMarks.setSelected(true);
+            chkAutoRotate.setSelected(true);
+            chkFillSpace.setSelected(true);
+            cmbMode.setSelectedItem("auto");
+            spnAlpha.setValue(10.0);
+            spnBg.setValue(240.0);
+            spnMinArea.setValue(5.0);
+            chkFillHoles.setSelected(true);
+            syncingCanvasSize = false;
+            manualPlacements.clear();
+            updateSheetSpecBadge();
+            runProcessing();
+            setStatus("Reset layout & cutline settings to defaults", StudioTheme.CYAN);
+        });
+        resetWrap.add(btnResetDefaults, BorderLayout.CENTER);
+        p.add(resetWrap);
+        p.add(Box.createVerticalGlue());
+
+        JScrollPane sp = new JScrollPane(p);
+        StudioTheme.styleScrollPane(sp);
+        sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         return sp;
     }
 
-    private JPanel buildCanvasArea() {
-        JPanel right = new JPanel(new BorderLayout());
-        right.setBackground(BG_DARK);
+    private JPanel buildExportTab() {
+        JPanel wrap = new JPanel(new BorderLayout());
+        wrap.setOpaque(false);
 
-        JPanel bar = new JPanel(new BorderLayout());
-        bar.setBackground(BG_PANEL);
-        bar.setBorder(new EmptyBorder(6, 12, 6, 12));
+        JPanel list = new JPanel();
+        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
+        list.setOpaque(false);
+        list.setBorder(new EmptyBorder(12, 12, 12, 12));
 
-        JPanel zoomBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        zoomBtns.setOpaque(false);
-        zoomBtns.add(mkBtn("+", BG_CARD, e -> { canvasScale *= 1.25; updateZoomLabel(); canvasPanel.repaint(); }));
-        zoomBtns.add(mkBtn("-", BG_CARD, e -> { canvasScale /= 1.25; updateZoomLabel(); canvasPanel.repaint(); }));
-        zoomBtns.add(mkBtn("Fit", BG_CARD, e -> zoomFit()));
-        lblZoom = new JLabel("100%");
-        lblZoom.setForeground(TEXT_MUTED);
-        zoomBtns.add(lblZoom);
+        JLabel sub = new JLabel("EXPORT PACKAGES");
+        sub.setFont(StudioTheme.FONT_MICRO);
+        sub.setForeground(StudioTheme.TEXT_MUTED);
+        sub.setAlignmentX(Component.LEFT_ALIGNMENT);
+        list.add(sub);
+        list.add(Box.createVerticalStrut(8));
 
-        btnPrevPage = mkBtn("◀ Prev", BG_CARD, e -> showPage(currentPageIdx - 1));
-        lblPageInfo = new JLabel("Page 1 / 1");
-        lblPageInfo.setForeground(Color.WHITE);
-        btnNextPage = mkBtn("Next ▶", BG_CARD, e -> showPage(currentPageIdx + 1));
-        btnPrevPage.setEnabled(false);
-        btnNextPage.setEnabled(false);
-        btnRotateSelected = mkBtn("↻ Rotate (R)", new Color(14, 116, 144), e -> rotateSelectedSticker());
-        btnRotateSelected.setEnabled(false);
-        btnRotateSelected.setToolTipText("Click a sticker on the sheet, then click here or press R to rotate it 90°");
-        btnFlipHSelected = mkBtn("↔ Flip H (F)", new Color(14, 116, 144), e -> flipSelectedSticker(true, false));
-        btnFlipHSelected.setEnabled(false);
-        btnFlipHSelected.setToolTipText("Mirror selected sticker horizontally (F)");
-        btnFlipVSelected = mkBtn("↕ Flip V (V)", new Color(14, 116, 144), e -> flipSelectedSticker(false, true));
-        btnFlipVSelected.setEnabled(false);
-        btnFlipVSelected.setToolTipText("Mirror selected sticker vertically (V)");
-        JButton btnAutoAlign = mkBtn("✂ Auto-Align", new Color(5, 150, 105), e -> autoAlignCurrentPage());
-        btnAutoAlign.setToolTipText("Perfectly center & align all stickers and cutlines for plotter cutting");
-        JButton btnFillSpace = mkBtn("🧩 Fill Space", new Color(124, 58, 237), e -> fillCurrentPageSpace());
-        btnFillSpace.setToolTipText("Fill leftover paper space with copies of your stickers");
-        zoomBtns.add(Box.createHorizontalStrut(12));
-        zoomBtns.add(btnPrevPage);
-        zoomBtns.add(lblPageInfo);
-        zoomBtns.add(btnNextPage);
-        zoomBtns.add(Box.createHorizontalStrut(12));
-        zoomBtns.add(btnRotateSelected);
-        zoomBtns.add(btnFlipHSelected);
-        zoomBtns.add(btnFlipVSelected);
-        zoomBtns.add(btnAutoAlign);
-        zoomBtns.add(btnFillSpace);
-        bar.add(zoomBtns, BorderLayout.WEST);
+        list.add(exportCard("Print & Cut PDF", "Artwork + reg marks + cutlines", IconKind.FILE_PDF,
+                new Color(239, 68, 68), true, e -> exportPdf("combined_pdf", "print_and_cut.pdf")));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Cutlines-Only PDF", "Plotter-ready vector contour paths", IconKind.SCISSORS,
+                new Color(236, 72, 153), true, e -> exportPdf("cutlines_pdf", "cutlines_only.pdf")));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Artwork-Only PDF", "Clean print sheet without cutlines", IconKind.FILE_PDF,
+                new Color(16, 185, 129), true, e -> exportPdf("artwork_pdf", "artwork_only.pdf")));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Vector SVG", "Scalable cutter & web vector file", IconKind.FILE_SVG,
+                StudioTheme.CYAN, true, e -> exportSvg()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("AutoCAD DXF", "Industrial CAD / plotter format", IconKind.FILE_DXF,
+                StudioTheme.ACCENT_HOVER, true, e -> exportDxf()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Preview PNG", "Lossless proof image · Free in Trial", IconKind.FILE_IMG,
+                new Color(167, 139, 250), false, e -> exportPng()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Print JPG", "Compact JPEG image · Free in Trial", IconKind.FILE_IMG,
+                new Color(245, 158, 11), false, e -> exportRaster("jpg", "JPEG Image")));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Bitmap BMP", "Uncompressed BMP · Free in Trial", IconKind.FILE_IMG,
+                new Color(148, 163, 184), false, e -> exportRaster("bmp", "BMP Image")));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Print Sheet (Ctrl+P)", "Send directly to your printer", IconKind.FILE_PDF,
+                StudioTheme.ACCENT_HOVER, false, e -> printCurrentSheet()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("All Pages (PNG)", "Export every sheet page to folder", IconKind.LAYERS,
+                new Color(45, 157, 120), false, e -> exportAllPagesPng()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Dual-Layer SVG", "Red KissCut + Blue DieCut layers", IconKind.FILE_SVG,
+                StudioTheme.CYAN, true, e -> exportDualLayerSvgAction()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Client Proof PNG", "Watermarked SAMPLE proof image", IconKind.FILE_IMG,
+                new Color(218, 123, 17), false, e -> exportWatermarkedProofAction()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Job Ticket Slip", "Printable order summary sheet", IconKind.FILE_PDF,
+                StudioTheme.TEXT_SECONDARY, false, e -> exportJobSlipAction()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Save Project (.ssp)", "Encrypted editable workspace", IconKind.SAVE,
+                StudioTheme.ACCENT_HOVER, false, e -> saveProjectAction()));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("Open Project (.ssp)", "Restore saved .ssp workspace", IconKind.FOLDER,
+                StudioTheme.TEXT_SECONDARY, false, e -> openProjectAction()));
+        list.add(Box.createVerticalGlue());
 
-        lblStatus = new JLabel("Ready — Add photos to begin");
-        lblStatus.setForeground(new Color(16, 185, 129));
-        bar.add(lblStatus, BorderLayout.EAST);
+        JScrollPane sp = new JScrollPane(list);
+        StudioTheme.styleScrollPane(sp);
+        sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 
-        canvasPanel = new CanvasPanel();
-        right.add(bar, BorderLayout.NORTH);
-        right.add(canvasPanel, BorderLayout.CENTER);
-        return right;
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(false);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(12, 12, 12, 12)));
+        StudioButton zipBtn = new StudioButton("Export All (ZIP)", IconKind.DOWNLOAD, ButtonVariant.PRIMARY);
+        zipBtn.setPreferredSize(new Dimension(0, 38));
+        zipBtn.setToolTipText("Bundle all formats into one ZIP archive (Ctrl+E)");
+        zipBtn.addActionListener(e -> exportZip());
+        footer.add(zipBtn, BorderLayout.CENTER);
+
+        wrap.add(sp, BorderLayout.CENTER);
+        wrap.add(footer, BorderLayout.SOUTH);
+        return wrap;
     }
 
-    private boolean askPaperSizeBeforeAdd() {
-        final boolean[] ok = {false};
-        JDialog dlg = new JDialog(this, "Choose Paper Size", true);
-        dlg.getContentPane().setBackground(BG_DARK);
-        dlg.setLayout(new BorderLayout(12, 12));
-        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(16, 18, 16, 18));
+    private JPanel exportCard(String title, String desc, IconKind icon, Color iconColor, boolean proOnly,
+            ActionListener al) {
+        StudioCard card = new StudioCard(9);
+        card.setLayout(new BorderLayout(10, 0));
+        card.setBorder(new EmptyBorder(10, 12, 10, 12));
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
+        card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
-        JLabel hdr = new JLabel("Select your print sheet size before adding stickers:");
-        hdr.setForeground(Color.WHITE);
-        hdr.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        dlg.add(hdr, BorderLayout.NORTH);
+        JLabel ic = new JLabel(new VectorIcon(icon, 18, iconColor)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                StudioTheme.enableAA(g2);
+                g2.setColor(new Color(iconColor.getRed(), iconColor.getGreen(), iconColor.getBlue(), 28));
+                g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 8, 8));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        ic.setPreferredSize(new Dimension(36, 36));
+        ic.setHorizontalAlignment(SwingConstants.CENTER);
 
-        JPanel grid = new JPanel(new GridLayout(3, 3, 8, 8));
-        grid.setOpaque(false);
-        String[] quickPresets = {"A4", "A3", "A3+", "Letter", "Tabloid", "12x12", "12x18", "13x19"};
-        String cur = (String) cmbPreset.getSelectedItem();
-        for (String pr : quickPresets) {
-            JButton b = mkBtn(pr, pr.equals(cur) ? ACCENT : BG_CARD, e -> {
-                cmbPreset.setSelectedItem(pr);
-                ok[0] = true;
-                dlg.dispose();
-            });
-            b.setPreferredSize(new Dimension(110, 38));
-            grid.add(b);
+        JPanel txt = new JPanel(new GridLayout(2, 1, 0, 1));
+        txt.setOpaque(false);
+        JLabel t = new JLabel(title);
+        t.setFont(StudioTheme.FONT_BODY_BOLD);
+        t.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel d = new JLabel(desc);
+        d.setFont(StudioTheme.FONT_SMALL);
+        d.setForeground(StudioTheme.TEXT_MUTED);
+        txt.add(t);
+        txt.add(d);
+
+        card.add(ic, BorderLayout.WEST);
+        card.add(txt, BorderLayout.CENTER);
+
+        if (proOnly) {
+            StudioBadge badge = new StudioBadge("PRO", StudioTheme.WARNING_SOFT, new Color(252, 211, 77),
+                    new Color(180, 115, 18));
+            proBadges.add(badge);
+            JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 8));
+            right.setOpaque(false);
+            right.add(badge);
+            card.add(right, BorderLayout.EAST);
         }
-        JButton bCust = mkBtn("Custom mm…", "Custom".equals(cur) ? ACCENT : BG_PANEL, e -> {
-            String wStr = JOptionPane.showInputDialog(dlg, "Custom Width (mm):", spnCustomW.getValue());
-            if (wStr == null) return;
-            String hStr = JOptionPane.showInputDialog(dlg, "Custom Height (mm):", spnCustomH.getValue());
-            if (hStr == null) return;
-            try {
-                spnCustomW.setValue(Double.parseDouble(wStr.trim()));
-                spnCustomH.setValue(Double.parseDouble(hStr.trim()));
-                cmbPreset.setSelectedItem("Custom");
-                ok[0] = true;
-                dlg.dispose();
-            } catch (NumberFormatException ignored) {}
+
+        card.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                card.setCardColors(StudioTheme.BG_CARD_HOVER, StudioTheme.BORDER_STRONG);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                card.setCardColors(StudioTheme.BG_CARD, StudioTheme.BORDER);
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                al.actionPerformed(new ActionEvent(card, ActionEvent.ACTION_PERFORMED, title));
+            }
         });
-        bCust.setPreferredSize(new Dimension(110, 38));
-        grid.add(bCust);
+        return card;
+    }
+
+    // ── Photos List Rendering ────────────────────────────────────────
+    private void renderPhotosList() {
+        photosContainer.removeAll();
+        lblPhotoCount.setText(String.valueOf(loadedPhotos.size()));
+
+        if (loadedPhotos.isEmpty()) {
+            JPanel empty = new JPanel() {
+                @Override
+                protected void paintComponent(Graphics g) {
+                    super.paintComponent(g);
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    StudioTheme.enableAA(g2);
+                    g2.setColor(StudioTheme.BORDER_STRONG);
+                    g2.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f,
+                            new float[] { 5f, 5f }, 0f));
+                    g2.draw(new RoundRectangle2D.Float(1, 1, getWidth() - 2f, getHeight() - 2f, 10, 10));
+                    g2.dispose();
+                }
+            };
+            empty.setLayout(new BoxLayout(empty, BoxLayout.Y_AXIS));
+            empty.setOpaque(false);
+            empty.setBorder(new EmptyBorder(24, 16, 24, 16));
+            empty.setAlignmentX(Component.LEFT_ALIGNMENT);
+            empty.setMaximumSize(new Dimension(Integer.MAX_VALUE, 130));
+            empty.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            empty.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    openFiles();
+                }
+            });
+
+            JLabel ic = new JLabel(new VectorIcon(IconKind.UPLOAD, 24, StudioTheme.TEXT_MUTED));
+            ic.setAlignmentX(Component.CENTER_ALIGNMENT);
+            JLabel t = new JLabel("No images yet");
+            t.setFont(StudioTheme.FONT_BODY_BOLD);
+            t.setForeground(StudioTheme.TEXT_SECONDARY);
+            t.setAlignmentX(Component.CENTER_ALIGNMENT);
+            JLabel s = new JLabel("PNG · JPG · WEBP · BMP", SwingConstants.CENTER);
+            s.setFont(StudioTheme.FONT_SMALL);
+            s.setForeground(StudioTheme.TEXT_MUTED);
+            s.setAlignmentX(Component.CENTER_ALIGNMENT);
+            s.setMaximumSize(new Dimension(220, 18));
+
+            empty.add(ic);
+            empty.add(Box.createVerticalStrut(8));
+            empty.add(t);
+            empty.add(Box.createVerticalStrut(2));
+            empty.add(s);
+            photosContainer.add(empty);
+        } else {
+            for (int i = 0; i < loadedPhotos.size(); i++) {
+                final int idx = i;
+                PhotoItem it = loadedPhotos.get(i);
+
+                StudioCard card = new StudioCard(9);
+                card.setLayout(new BorderLayout(8, 6));
+                card.setBorder(new EmptyBorder(8, 8, 8, 8));
+                card.setAlignmentX(Component.LEFT_ALIGNMENT);
+                card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
+
+                // Thumbnail with subtle checkerboard
+                BufferedImage thumbSource = it.rotationDeg == 0 ? it.img : engine.rotateImage(it.img, it.rotationDeg);
+                if (it.flipH || it.flipV)
+                    thumbSource = engine.flipImage(thumbSource, it.flipH, it.flipV);
+                JPanel thumbBox = buildThumbnail(thumbSource, 50);
+                card.add(thumbBox, BorderLayout.WEST);
+
+                JPanel info = new JPanel(new BorderLayout(0, 6));
+                info.setOpaque(false);
+
+                // Top row: file name + remove button
+                JPanel top = new JPanel(new BorderLayout(4, 0));
+                top.setOpaque(false);
+                String displayName = it.name + (it.rotationDeg > 0 ? "  · " + it.rotationDeg + "°" : "");
+                JLabel nameLbl = new JLabel(displayName);
+                nameLbl.setFont(StudioTheme.FONT_SMALL_BOLD);
+                nameLbl.setForeground(StudioTheme.TEXT_PRIMARY);
+                nameLbl.setToolTipText(it.name);
+
+                StudioButton delBtn = iconBtn(IconKind.CLOSE, "Remove photo");
+                delBtn.setPreferredSize(new Dimension(22, 22));
+                delBtn.addActionListener(e -> {
+                    pushUndo();
+                    loadedPhotos.remove(idx);
+                    manualPlacements.clear();
+                    if (loadedPhotos.isEmpty())
+                        clearAllPhotos();
+                    else {
+                        renderPhotosList();
+                        runProcessing();
+                    }
+                });
+                top.add(nameLbl, BorderLayout.CENTER);
+                top.add(delBtn, BorderLayout.EAST);
+
+                // Bottom row: size dropdown + quick rotate/flip + copy stepper
+                JPanel bot = new JPanel(new BorderLayout(4, 0));
+                bot.setOpaque(false);
+
+                JComboBox<String> szBox = StudioTheme.createComboBox(
+                        new String[] { "30 mm", "50 mm", "75 mm", "100 mm", "Original", "Custom mm" }, it.sizeMode);
+                szBox.setFont(StudioTheme.FONT_SMALL);
+                szBox.setPreferredSize(new Dimension(86, 24));
+                szBox.addActionListener(e -> {
+                    String sel = (String) szBox.getSelectedItem();
+                    it.sizeMode = sel;
+                    if ("30 mm".equals(sel))
+                        it.targetWMm = 30.0;
+                    else if ("50 mm".equals(sel))
+                        it.targetWMm = 50.0;
+                    else if ("75 mm".equals(sel))
+                        it.targetWMm = 75.0;
+                    else if ("100 mm".equals(sel))
+                        it.targetWMm = 100.0;
+                    else if ("Custom mm".equals(sel)) {
+                        String cur = it.targetWMm != null ? String.valueOf(it.targetWMm) : "50.0";
+                        String ans = JOptionPane.showInputDialog(this, "Enter sticker width in mm:", cur);
+                        if (ans != null && !ans.isBlank()) {
+                            try {
+                                double v = Double.parseDouble(ans.trim());
+                                if (v > 0)
+                                    it.targetWMm = v;
+                            } catch (NumberFormatException ignored) {
+                            }
+                        }
+                    } else {
+                        it.targetWMm = null;
+                    }
+                    manualPlacements.clear();
+                    runProcessing();
+                });
+
+                JPanel miniActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+                miniActions.setOpaque(false);
+
+                StudioButton rotBtn = iconBtn(IconKind.ROTATE, "Rotate 90° clockwise");
+                rotBtn.setPreferredSize(new Dimension(24, 24));
+                rotBtn.addActionListener(e -> {
+                    it.rotationDeg = (it.rotationDeg + 90) % 360;
+                    manualPlacements.clear();
+                    renderPhotosList();
+                    runProcessing();
+                });
+
+                StudioButton flipHBtn = new StudioButton("", IconKind.FLIP_H,
+                        it.flipH ? ButtonVariant.ACCENT_SOFT : ButtonVariant.GHOST);
+                flipHBtn.setToolTipText("Flip horizontally (this photo)");
+                flipHBtn.setPreferredSize(new Dimension(22, 24));
+                flipHBtn.setMargin(new Insets(0, 0, 0, 0));
+                flipHBtn.addActionListener(e -> {
+                    it.flipH = !it.flipH;
+                    manualPlacements.clear();
+                    renderPhotosList();
+                    runProcessing();
+                });
+
+                StudioButton flipVBtn = new StudioButton("", IconKind.FLIP_V,
+                        it.flipV ? ButtonVariant.ACCENT_SOFT : ButtonVariant.GHOST);
+                flipVBtn.setToolTipText("Flip vertically (this photo)");
+                flipVBtn.setPreferredSize(new Dimension(22, 24));
+                flipVBtn.setMargin(new Insets(0, 0, 0, 0));
+                flipVBtn.addActionListener(e -> {
+                    it.flipV = !it.flipV;
+                    manualPlacements.clear();
+                    renderPhotosList();
+                    runProcessing();
+                });
+
+                // Compact copy stepper
+                StudioCard stepper = new StudioCard(4);
+                stepper.setCardColors(StudioTheme.BG_INPUT, StudioTheme.BORDER);
+                stepper.setLayout(new FlowLayout(FlowLayout.CENTER, 0, 0));
+                StudioButton minus = iconBtn(IconKind.MINUS, "Decrease copies");
+                minus.setPreferredSize(new Dimension(20, 22));
+                JLabel cpLbl = new JLabel(String.valueOf(it.copies), SwingConstants.CENTER);
+                cpLbl.setFont(StudioTheme.FONT_SMALL_BOLD);
+                cpLbl.setForeground(StudioTheme.TEXT_PRIMARY);
+                cpLbl.setPreferredSize(new Dimension(18, 22));
+                StudioButton plus = iconBtn(IconKind.PLUS, "Increase copies");
+                plus.setPreferredSize(new Dimension(20, 22));
+                minus.addActionListener(e -> {
+                    if (it.copies > 1) {
+                        it.copies--;
+                        manualPlacements.clear();
+                        renderPhotosList();
+                        runProcessing();
+                    }
+                });
+                plus.addActionListener(e -> {
+                    it.copies++;
+                    manualPlacements.clear();
+                    renderPhotosList();
+                    runProcessing();
+                });
+                stepper.add(minus);
+                stepper.add(cpLbl);
+                stepper.add(plus);
+
+                miniActions.add(rotBtn);
+                miniActions.add(flipHBtn);
+                miniActions.add(flipVBtn);
+                miniActions.add(Box.createHorizontalStrut(2));
+                miniActions.add(stepper);
+
+                bot.add(szBox, BorderLayout.WEST);
+                bot.add(miniActions, BorderLayout.EAST);
+
+                info.add(top, BorderLayout.NORTH);
+                info.add(bot, BorderLayout.SOUTH);
+                card.add(info, BorderLayout.CENTER);
+                card.addMouseListener(new MouseAdapter() {
+                    @Override
+                    public void mousePressed(MouseEvent e) {
+                        if (SwingUtilities.isRightMouseButton(e))
+                            showPhotoContextMenu(card, e.getX(), e.getY(), idx);
+                    }
+                });
+
+                photosContainer.add(card);
+                photosContainer.add(Box.createVerticalStrut(6));
+            }
+        }
+        photosContainer.revalidate();
+        photosContainer.repaint();
+    }
+
+    private JPanel buildThumbnail(BufferedImage src, int size) {
+        return new JPanel() {
+            {
+                setPreferredSize(new Dimension(size, size));
+                setOpaque(false);
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                StudioTheme.enableAA(g2);
+                RoundRectangle2D clip = new RoundRectangle2D.Float(0, 0, size, size, 7, 7);
+                g2.setClip(clip);
+                // Checkerboard for alpha transparency
+                int cs = 6;
+                for (int y = 0; y < size; y += cs) {
+                    for (int x = 0; x < size; x += cs) {
+                        g2.setColor(((x / cs + y / cs) % 2 == 0) ? new Color(56, 56, 56) : new Color(40, 40, 40));
+                        g2.fillRect(x, y, cs, cs);
+                    }
+                }
+                if (src != null) {
+                    double scale = Math.min((double) (size - 6) / src.getWidth(),
+                            (double) (size - 6) / src.getHeight());
+                    int dw = Math.max(1, (int) Math.round(src.getWidth() * scale));
+                    int dh = Math.max(1, (int) Math.round(src.getHeight() * scale));
+                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g2.drawImage(src, (size - dw) / 2, (size - dh) / 2, dw, dh, null);
+                }
+                g2.setClip(null);
+                g2.setColor(StudioTheme.BORDER);
+                g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, size - 1f, size - 1f, 7, 7));
+                g2.dispose();
+            }
+        };
+    }
+
+    // ── Status Helpers ───────────────────────────────────────────────
+    private void setStatus(String text, Color dotColor) {
+        lblStatus.setText(text);
+        lblStatusDot.setForeground(dotColor);
+    }
+
+    private void updateSheetSpecBadge() {
+        String preset = (String) cmbPreset.getSelectedItem();
+        String dpiStr = (String) cmbDpi.getSelectedItem();
+        String dims = currentCanvasDimsMmText();
+        lblSheetSpec.setText(
+                (preset != null ? preset : "A4") + " · " + dims + " mm · " + (dpiStr != null ? dpiStr : "300 DPI"));
+        if (btnCanvasSize != null) {
+            btnCanvasSize.setText((preset != null ? preset : "A4") + " · " + dims);
+        }
+    }
+
+    private double[] currentCanvasSizeMm() {
+        String preset = (String) cmbPreset.getSelectedItem();
+        if ("Custom".equals(preset)) {
+            return new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                    ((Number) spnCustomH.getValue()).doubleValue() };
+        }
+        double[] d = StickerEngine.PAGE_PRESETS.get(preset);
+        return d != null ? new double[] { d[0], d[1] } : new double[] { 210.0, 297.0 };
+    }
+
+    private String currentCanvasDimsMmText() {
+        double[] wh = currentCanvasSizeMm();
+        return String.format(Locale.US, "%.0f×%.0f", wh[0], wh[1]);
+    }
+
+    /**
+     * Full dark modal editor for canvas/sheet size, custom mm dimensions,
+     * orientation swap, and DPI.
+     */
+    private void openCanvasSizeDialog() {
+        JDialog dlg = new JDialog(this, "Edit Canvas Size", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 14));
+        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(18, 22, 18, 22));
+
+        JPanel head = new JPanel(new GridLayout(2, 1, 0, 2));
+        head.setOpaque(false);
+        JLabel hdr = new JLabel("Edit Canvas Size");
+        hdr.setFont(StudioTheme.FONT_TITLE);
+        hdr.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel sub = new JLabel("Choose a paper preset, enter custom mm dimensions, or swap Portrait / Landscape.");
+        sub.setFont(StudioTheme.FONT_SMALL);
+        sub.setForeground(StudioTheme.TEXT_SECONDARY);
+        head.add(hdr);
+        head.add(sub);
+
+        String[] selectedPreset = { (String) cmbPreset.getSelectedItem() };
+        double[] curWH = currentCanvasSizeMm();
+        JSpinner dlgW = StudioTheme.createSpinner(curWH[0], 50.0, 2000.0, 1.0);
+        JSpinner dlgH = StudioTheme.createSpinner(curWH[1], 50.0, 2000.0, 1.0);
+        dlgW.setPreferredSize(new Dimension(108, 30));
+        dlgH.setPreferredSize(new Dimension(108, 30));
+        JComboBox<String> dlgDpi = StudioTheme.createComboBox(
+                new String[] { "150 DPI", "300 DPI", "600 DPI" }, (String) cmbDpi.getSelectedItem());
+        dlgDpi.setPreferredSize(new Dimension(112, 30));
+
+        // Preset Grid
+        JPanel grid = new JPanel(new GridLayout(2, 4, 8, 8));
+        grid.setOpaque(false);
+        Map<String, StudioCard> cards = new LinkedHashMap<>();
+        Runnable refreshCards = () -> cards.forEach((pr, card) -> {
+            boolean active = pr.equals(selectedPreset[0]);
+            card.setCardColors(active ? StudioTheme.ACCENT_SOFT : StudioTheme.BG_CARD,
+                    active ? StudioTheme.ACCENT : StudioTheme.BORDER);
+        });
+        for (Map.Entry<String, String> entry : PAPER_DIMS.entrySet()) {
+            String pr = entry.getKey();
+            StudioCard c = new StudioCard(8);
+            c.setLayout(new GridLayout(2, 1, 0, 2));
+            c.setBorder(new EmptyBorder(10, 10, 10, 10));
+            c.setPreferredSize(new Dimension(114, 54));
+            c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            JLabel n = new JLabel(pr, SwingConstants.CENTER);
+            n.setFont(StudioTheme.FONT_BODY_BOLD);
+            n.setForeground(StudioTheme.TEXT_PRIMARY);
+            JLabel dm = new JLabel(entry.getValue(), SwingConstants.CENTER);
+            dm.setFont(StudioTheme.FONT_MICRO);
+            dm.setForeground(StudioTheme.TEXT_MUTED);
+            c.add(n);
+            c.add(dm);
+            c.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    selectedPreset[0] = pr;
+                    double[] pwh = StickerEngine.PAGE_PRESETS.get(pr);
+                    if (pwh != null) {
+                        dlgW.setValue(pwh[0]);
+                        dlgH.setValue(pwh[1]);
+                    }
+                    refreshCards.run();
+                }
+            });
+            cards.put(pr, c);
+            grid.add(c);
+        }
+        refreshCards.run();
+
+        // Manual W / H + Swap + DPI bar
+        StudioCard customCard = new StudioCard(9);
+        customCard.setCardColors(StudioTheme.BG_INPUT, StudioTheme.BORDER);
+        customCard.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 10));
+        JLabel lw = new JLabel("Width (mm)");
+        lw.setFont(StudioTheme.FONT_SMALL_BOLD);
+        lw.setForeground(StudioTheme.TEXT_SECONDARY);
+        JLabel lh = new JLabel("Height (mm)");
+        lh.setFont(StudioTheme.FONT_SMALL_BOLD);
+        lh.setForeground(StudioTheme.TEXT_SECONDARY);
+        StudioButton btnSwap = new StudioButton("Swap W / H", IconKind.FLIP_H, ButtonVariant.SECONDARY);
+        btnSwap.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnSwap.setToolTipText("Switch between Portrait and Landscape orientation");
+        btnSwap.addActionListener(e -> {
+            double w = ((Number) dlgW.getValue()).doubleValue();
+            double h = ((Number) dlgH.getValue()).doubleValue();
+            dlgW.setValue(h);
+            dlgH.setValue(w);
+            selectedPreset[0] = "Custom";
+            refreshCards.run();
+        });
+        dlgW.addChangeListener(e -> {
+            selectedPreset[0] = "Custom";
+            refreshCards.run();
+        });
+        dlgH.addChangeListener(e -> {
+            selectedPreset[0] = "Custom";
+            refreshCards.run();
+        });
+
+        customCard.add(lw);
+        customCard.add(dlgW);
+        customCard.add(lh);
+        customCard.add(dlgH);
+        customCard.add(btnSwap);
+        customCard.add(dlgDpi);
+
+        JPanel center = new JPanel(new BorderLayout(0, 12));
+        center.setOpaque(false);
+        center.add(grid, BorderLayout.CENTER);
+        center.add(customCard, BorderLayout.SOUTH);
+
+        JPanel bot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        bot.setOpaque(false);
+        StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.GHOST);
+        cancel.addActionListener(e -> dlg.dispose());
+        StudioButton apply = new StudioButton("Apply Canvas Size", IconKind.LAYERS, ButtonVariant.PRIMARY);
+        apply.addActionListener(e -> {
+            double nw = ((Number) dlgW.getValue()).doubleValue();
+            double nh = ((Number) dlgH.getValue()).doubleValue();
+            syncingCanvasSize = true;
+            spnCustomW.setValue(nw);
+            spnCustomH.setValue(nh);
+            cmbDpi.setSelectedItem(dlgDpi.getSelectedItem());
+            cmbPreset.setSelectedItem("Custom".equals(selectedPreset[0]) ? "Custom" : selectedPreset[0]);
+            syncingCanvasSize = false;
+            customSizeRows.setVisible(true);
+            manualPlacements.clear();
+            updateSheetSpecBadge();
+            runProcessing();
+            setStatus("Canvas updated: " + currentCanvasDimsMmText() + " mm · " + cmbDpi.getSelectedItem(),
+                    StudioTheme.SUCCESS);
+            dlg.dispose();
+        });
+        bot.add(cancel);
+        bot.add(apply);
+
+        dlg.add(head, BorderLayout.NORTH);
+        dlg.add(center, BorderLayout.CENTER);
+        dlg.add(bot, BorderLayout.SOUTH);
+        dlg.pack();
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
+    }
+
+    private void updateUsageBadge() {
+        List<StickerEngine.Placement> list = currentPagePlacements();
+        if (list.isEmpty() || pageW <= 0 || pageH <= 0) {
+            lblUsageBadge.setText("—");
+            return;
+        }
+        double totalArea = (double) pageW * pageH;
+        double used = 0;
+        for (StickerEngine.Placement p : list) {
+            used += (double) p.img.getWidth() * p.img.getHeight();
+        }
+        int pct = Math.min(100, (int) Math.round((used / totalArea) * 100.0));
+        lblUsageBadge.setText("Used " + pct + "% · " + list.size() + " pcs");
+    }
+
+    private void pushUndo() {
+        List<PhotoItem> snap = new ArrayList<>();
+        for (PhotoItem it : loadedPhotos)
+            snap.add(it.copy());
+        undoStack.push(snap);
+        if (undoStack.size() > 15)
+            undoStack.removeLast();
+        redoStack.clear();
+        updateUndoButtons();
+    }
+
+    private void performUndo() {
+        if (undoStack.isEmpty())
+            return;
+        List<PhotoItem> cur = new ArrayList<>();
+        for (PhotoItem it : loadedPhotos)
+            cur.add(it.copy());
+        redoStack.push(cur);
+        loadedPhotos.clear();
+        loadedPhotos.addAll(undoStack.pop());
+        manualPlacements.clear();
+        updateUndoButtons();
+        if (loadedPhotos.isEmpty()) {
+            clearAllPhotosNoUndo();
+        } else {
+            renderPhotosList();
+            runProcessing();
+            setStatus("Undo applied", StudioTheme.CYAN);
+        }
+    }
+
+    private void performRedo() {
+        if (redoStack.isEmpty())
+            return;
+        List<PhotoItem> cur = new ArrayList<>();
+        for (PhotoItem it : loadedPhotos)
+            cur.add(it.copy());
+        undoStack.push(cur);
+        loadedPhotos.clear();
+        loadedPhotos.addAll(redoStack.pop());
+        manualPlacements.clear();
+        updateUndoButtons();
+        if (loadedPhotos.isEmpty()) {
+            clearAllPhotosNoUndo();
+        } else {
+            renderPhotosList();
+            runProcessing();
+            setStatus("Redo applied", StudioTheme.CYAN);
+        }
+    }
+
+    private void updateUndoButtons() {
+        if (btnUndo != null)
+            btnUndo.setEnabled(!undoStack.isEmpty());
+        if (btnRedo != null)
+            btnRedo.setEnabled(!redoStack.isEmpty());
+    }
+
+    private void showPhotoContextMenu(Component comp, int x, int y, int idx) {
+        if (idx < 0 || idx >= loadedPhotos.size())
+            return;
+        PhotoItem it = loadedPhotos.get(idx);
+        JPopupMenu menu = new JPopupMenu();
+        menu.setBackground(StudioTheme.BG_CARD);
+        menu.setBorder(BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1));
+        JMenuItem dup = new JMenuItem("Duplicate Photo", new VectorIcon(IconKind.COPY, 14, StudioTheme.TEXT_PRIMARY));
+        dup.setFont(StudioTheme.FONT_SMALL_BOLD);
+        dup.setForeground(StudioTheme.TEXT_PRIMARY);
+        dup.setBackground(StudioTheme.BG_CARD);
+        dup.setBorder(new EmptyBorder(6, 10, 6, 14));
+        dup.addActionListener(e -> {
+            pushUndo();
+            PhotoItem c = it.copy();
+            c.name = it.name + " (copy)";
+            loadedPhotos.add(idx + 1, c);
+            manualPlacements.clear();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Duplicated " + it.name, StudioTheme.SUCCESS);
+        });
+        JMenuItem rst = new JMenuItem("Restore Original", new VectorIcon(IconKind.UNDO, 14, StudioTheme.TEXT_PRIMARY));
+        rst.setFont(StudioTheme.FONT_SMALL_BOLD);
+        rst.setForeground(StudioTheme.TEXT_PRIMARY);
+        rst.setBackground(StudioTheme.BG_CARD);
+        rst.setBorder(new EmptyBorder(6, 10, 6, 14));
+        rst.setEnabled(
+                it.originalImg != null && (it.img != it.originalImg || it.flipH || it.flipV || it.rotationDeg != 0));
+        rst.addActionListener(e -> {
+            pushUndo();
+            it.img = it.originalImg;
+            it.rotationDeg = 0;
+            it.flipH = false;
+            it.flipV = false;
+            manualPlacements.clear();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Restored original: " + it.name, StudioTheme.SUCCESS);
+        });
+        JMenuItem rm = new JMenuItem("Remove Photo", new VectorIcon(IconKind.TRASH, 14, StudioTheme.DANGER));
+        rm.setFont(StudioTheme.FONT_SMALL_BOLD);
+        rm.setForeground(StudioTheme.DANGER);
+        rm.setBackground(StudioTheme.BG_CARD);
+        rm.setBorder(new EmptyBorder(6, 10, 6, 14));
+        rm.addActionListener(e -> {
+            pushUndo();
+            loadedPhotos.remove(idx);
+            manualPlacements.clear();
+            if (loadedPhotos.isEmpty())
+                clearAllPhotosNoUndo();
+            else {
+                renderPhotosList();
+                runProcessing();
+            }
+        });
+        menu.add(dup);
+        menu.add(rst);
+        menu.addSeparator();
+        menu.add(rm);
+        menu.show(comp, x, y);
+    }
+
+    // ── Choose Paper Size Modal (Dark Studio) ────────────────────────
+    private boolean askPaperSizeBeforeAdd() {
+        final boolean[] ok = { false };
+        JDialog dlg = new JDialog(this, "Choose Paper Size", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 14));
+        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(20, 22, 18, 22));
+
+        JPanel head = new JPanel(new GridLayout(2, 1, 0, 3));
+        head.setOpaque(false);
+        JLabel hdr = new JLabel("Choose Sheet Size");
+        hdr.setForeground(StudioTheme.TEXT_PRIMARY);
+        hdr.setFont(StudioTheme.FONT_TITLE);
+        JLabel sub = new JLabel("Select the paper size for your print-and-cut layout.");
+        sub.setForeground(StudioTheme.TEXT_SECONDARY);
+        sub.setFont(StudioTheme.FONT_SMALL);
+        head.add(hdr);
+        head.add(sub);
+        dlg.add(head, BorderLayout.NORTH);
+
+        JPanel grid = new JPanel(new GridLayout(3, 3, 10, 10));
+        grid.setOpaque(false);
+        String cur = (String) cmbPreset.getSelectedItem();
+        for (Map.Entry<String, String> entry : PAPER_DIMS.entrySet()) {
+            String pr = entry.getKey();
+            String dims = entry.getValue();
+            boolean active = pr.equals(cur);
+            StudioCard c = new StudioCard(9);
+            c.setCardColors(active ? StudioTheme.ACCENT_SOFT : StudioTheme.BG_CARD,
+                    active ? StudioTheme.ACCENT : StudioTheme.BORDER);
+            c.setLayout(new GridLayout(2, 1, 0, 2));
+            c.setBorder(new EmptyBorder(12, 14, 12, 14));
+            c.setPreferredSize(new Dimension(132, 62));
+            c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            JLabel n = new JLabel(pr, SwingConstants.CENTER);
+            n.setFont(StudioTheme.FONT_BODY_BOLD);
+            n.setForeground(active ? StudioTheme.ACCENT_HOVER : StudioTheme.TEXT_PRIMARY);
+            JLabel dm = new JLabel(dims, SwingConstants.CENTER);
+            dm.setFont(StudioTheme.FONT_SMALL);
+            dm.setForeground(StudioTheme.TEXT_MUTED);
+            c.add(n);
+            c.add(dm);
+            c.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    c.setCardColors(StudioTheme.BG_CARD_HOVER, StudioTheme.ACCENT);
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    c.setCardColors(active ? StudioTheme.ACCENT_SOFT : StudioTheme.BG_CARD,
+                            active ? StudioTheme.ACCENT : StudioTheme.BORDER);
+                }
+
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    cmbPreset.setSelectedItem(pr);
+                    ok[0] = true;
+                    dlg.dispose();
+                }
+            });
+            grid.add(c);
+        }
+
+        StudioCard cust = new StudioCard(9);
+        boolean isCust = "Custom".equals(cur);
+        cust.setCardColors(isCust ? StudioTheme.ACCENT_SOFT : StudioTheme.BG_INPUT,
+                isCust ? StudioTheme.ACCENT : StudioTheme.BORDER_STRONG);
+        cust.setLayout(new GridLayout(2, 1, 0, 2));
+        cust.setBorder(new EmptyBorder(12, 14, 12, 14));
+        cust.setPreferredSize(new Dimension(132, 62));
+        cust.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        JLabel cn = new JLabel("Custom…", SwingConstants.CENTER);
+        cn.setFont(StudioTheme.FONT_BODY_BOLD);
+        cn.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel cd = new JLabel("Any width × height", SwingConstants.CENTER);
+        cd.setFont(StudioTheme.FONT_SMALL);
+        cd.setForeground(StudioTheme.TEXT_MUTED);
+        cust.add(cn);
+        cust.add(cd);
+        cust.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                String wStr = JOptionPane.showInputDialog(dlg, "Custom Width (mm):", spnCustomW.getValue());
+                if (wStr == null)
+                    return;
+                String hStr = JOptionPane.showInputDialog(dlg, "Custom Height (mm):", spnCustomH.getValue());
+                if (hStr == null)
+                    return;
+                try {
+                    spnCustomW.setValue(Double.parseDouble(wStr.trim()));
+                    spnCustomH.setValue(Double.parseDouble(hStr.trim()));
+                    cmbPreset.setSelectedItem("Custom");
+                    ok[0] = true;
+                    dlg.dispose();
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        });
+        grid.add(cust);
         dlg.add(grid, BorderLayout.CENTER);
 
-        JButton cancel = mkBtn("Cancel", BG_CARD, e -> dlg.dispose());
+        StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.GHOST);
+        cancel.addActionListener(e -> dlg.dispose());
         JPanel bot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         bot.setOpaque(false);
         bot.add(cancel);
@@ -321,37 +1699,51 @@ public class StickerStudioApp extends JFrame {
         return ok[0];
     }
 
+    // ── File Loading & Processing ────────────────────────────────────
     private void openFiles() {
-        if (loadedPhotos.isEmpty() && !askPaperSizeBeforeAdd()) return;
-        FileDialog fd = new FileDialog(this, "Open File", FileDialog.LOAD);
-        fd.setDirectory(new File(".").getAbsolutePath());
-        fd.setMultipleMode(true);
-        fd.setFile("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff");
-        fd.setVisible(true);
-        File[] chosen = fd.getFiles();
+        File[] chosen = StudioImagePicker.showOpenDialog(this, "Select Sticker Images");
         if (chosen != null && chosen.length > 0) {
             addFiles(chosen);
         }
     }
 
     public void addFiles(File[] files) {
+        if (files != null && files.length > 0 && !loadedPhotos.isEmpty())
+            pushUndo();
         int added = 0;
         for (File f : files) {
             try {
+                SecurityGuard.validateImageFile(f);
                 BufferedImage img = engine.loadImage(f);
                 PhotoItem item = new PhotoItem();
                 item.name = f.getName();
+                item.originalImg = img;
                 item.img = img;
                 loadedPhotos.add(item);
                 added++;
+            } catch (SecurityException sec) {
+                setStatus("Blocked unsafe file: " + f.getName(), StudioTheme.DANGER);
+                JOptionPane.showMessageDialog(this, sec.getMessage(), "Security Guard Blocked File",
+                        JOptionPane.WARNING_MESSAGE);
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "Failed to load " + f.getName() + ": " + ex.getMessage());
             }
         }
         if (added > 0) {
+            markDirty();
             manualPlacements.clear();
-            if (previewImg == null) {
-                previewImg = loadedPhotos.get(0).img;
+            // Immediately render a clean white sheet placeholder so the user sees the sheet
+            // right away
+            if (chkSheetMode.isSelected() && previewImg == null) {
+                double[] wh = currentCanvasSizeMm();
+                int sw = Math.max(200, (int) Math.round(wh[0] * 3.0));
+                int sh = Math.max(200, (int) Math.round(wh[1] * 3.0));
+                BufferedImage blank = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_RGB);
+                Graphics2D bg = blank.createGraphics();
+                bg.setColor(Color.WHITE);
+                bg.fillRect(0, 0, sw, sh);
+                bg.dispose();
+                previewImg = blank;
                 zoomFit();
             }
             renderPhotosList();
@@ -360,7 +1752,15 @@ public class StickerStudioApp extends JFrame {
     }
 
     public void clearAllPhotos() {
+        if (!loadedPhotos.isEmpty())
+            pushUndo();
+        clearAllPhotosNoUndo();
+    }
+
+    private void clearAllPhotosNoUndo() {
         processGen.incrementAndGet();
+        if (progressBar != null)
+            progressBar.setVisible(false);
         loadedPhotos.clear();
         multiPages.clear();
         currentPageIdx = 0;
@@ -368,122 +1768,21 @@ public class StickerStudioApp extends JFrame {
         sheetImg = null;
         previewImg = null;
         sheetPolys.clear();
+        selectedStickerIdx = -1;
         renderPhotosList();
         updatePageNav();
-        lblStatus.setText("Ready — Add photos to begin");
+        updateUsageBadge();
+        setStatus("Ready — Add photos to begin", StudioTheme.SUCCESS);
         canvasPanel.repaint();
     }
 
-    private void renderPhotosList() {
-        photosContainer.removeAll();
-        if (loadedPhotos.isEmpty()) {
-            JLabel empty = new JLabel("No photos added yet");
-            empty.setForeground(TEXT_MUTED);
-            empty.setBorder(new EmptyBorder(4, 4, 4, 4));
-            photosContainer.add(empty);
-        } else {
-            for (int i = 0; i < loadedPhotos.size(); i++) {
-                final int idx = i;
-                PhotoItem it = loadedPhotos.get(i);
-                JPanel card = new JPanel(new BorderLayout(8, 4));
-                card.setBackground(BG_CARD);
-                card.setBorder(new EmptyBorder(6, 8, 6, 8));
-                card.setMaximumSize(new Dimension(380, 82));
-
-                BufferedImage thumbSource = it.rotationDeg == 0 ? it.img : engine.rotateImage(it.img, it.rotationDeg);
-                if (it.flipH) thumbSource = engine.flipImage(thumbSource, true, false);
-                Image scaledThumb = thumbSource.getScaledInstance(48, 48, Image.SCALE_SMOOTH);
-                JLabel thumbLbl = new JLabel(new ImageIcon(scaledThumb));
-                thumbLbl.setPreferredSize(new Dimension(48, 48));
-                card.add(thumbLbl, BorderLayout.WEST);
-
-                JPanel infoCol = new JPanel(new BorderLayout(4, 4));
-                infoCol.setOpaque(false);
-
-                JLabel nameLbl = new JLabel(it.name + (it.rotationDeg > 0 ? " (" + it.rotationDeg + "°)" : ""));
-                nameLbl.setForeground(Color.WHITE);
-                JButton delBtn = mkBtn("✕", new Color(239, 68, 68), e -> {
-                    loadedPhotos.remove(idx);
-                    manualPlacements.clear();
-                    if (loadedPhotos.isEmpty()) clearAllPhotos();
-                    else { renderPhotosList(); runProcessing(); }
-                });
-                JPanel top = new JPanel(new BorderLayout());
-                top.setOpaque(false);
-                top.add(nameLbl, BorderLayout.CENTER);
-                top.add(delBtn, BorderLayout.EAST);
-
-                JPanel bot = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));
-                bot.setOpaque(false);
-                JComboBox<String> szBox = new JComboBox<>(new String[]{"30 mm", "50 mm", "75 mm", "100 mm", "Original", "Custom mm"});
-                szBox.setSelectedItem(it.sizeMode);
-                szBox.addActionListener(e -> {
-                    String sel = (String) szBox.getSelectedItem();
-                    it.sizeMode = sel;
-                    if ("30 mm".equals(sel)) it.targetWMm = 30.0;
-                    else if ("50 mm".equals(sel)) it.targetWMm = 50.0;
-                    else if ("75 mm".equals(sel)) it.targetWMm = 75.0;
-                    else if ("100 mm".equals(sel)) it.targetWMm = 100.0;
-                    else if ("Custom mm".equals(sel)) {
-                        String cur = it.targetWMm != null ? String.valueOf(it.targetWMm) : "50.0";
-                        String ans = JOptionPane.showInputDialog(this, "Enter sticker width in mm:", cur);
-                        if (ans != null && !ans.isBlank()) {
-                            try {
-                                double v = Double.parseDouble(ans.trim());
-                                if (v > 0) it.targetWMm = v;
-                            } catch (NumberFormatException ignored) {}
-                        }
-                    } else {
-                        it.targetWMm = null;
-                    }
-                    manualPlacements.clear();
-                    runProcessing();
-                });
-                JButton rotBtn = mkBtn("↻", new Color(14, 116, 144), e -> {
-                    it.rotationDeg = (it.rotationDeg + 90) % 360;
-                    manualPlacements.clear();
-                    renderPhotosList();
-                    runProcessing();
-                });
-                rotBtn.setToolTipText("Rotate 90° clockwise (Free & Pro)");
-                JButton flipBtn = mkBtn("↔", it.flipH ? ACCENT : new Color(14, 116, 144), e -> {
-                    it.flipH = !it.flipH;
-                    manualPlacements.clear();
-                    renderPhotosList();
-                    runProcessing();
-                });
-                flipBtn.setToolTipText("Mirror / Reflect horizontally (Free & Pro)");
-                JButton minus = mkBtn("-", BG_PANEL, e -> {
-                    if (it.copies > 1) { it.copies--; manualPlacements.clear(); renderPhotosList(); runProcessing(); }
-                });
-                JLabel cpLbl = new JLabel("x" + it.copies);
-                cpLbl.setForeground(CYAN);
-                JButton plus = mkBtn("+", BG_PANEL, e -> {
-                    it.copies++; manualPlacements.clear(); renderPhotosList(); runProcessing();
-                });
-                bot.add(szBox);
-                bot.add(rotBtn);
-                bot.add(flipBtn);
-                bot.add(minus);
-                bot.add(cpLbl);
-                bot.add(plus);
-
-                infoCol.add(top, BorderLayout.NORTH);
-                infoCol.add(bot, BorderLayout.SOUTH);
-                card.add(infoCol, BorderLayout.CENTER);
-                photosContainer.add(card);
-                photosContainer.add(Box.createVerticalStrut(4));
-            }
-        }
-        photosContainer.revalidate();
-        photosContainer.repaint();
-    }
-
     public void runProcessing() {
-        if (loadedPhotos.isEmpty()) return;
+        if (loadedPhotos.isEmpty())
+            return;
         final int gen = processGen.incrementAndGet();
         final String dpiStr = (String) cmbDpi.getSelectedItem();
-        final int dpi = dpiStr != null && dpiStr.contains("600") ? 600 : (dpiStr != null && dpiStr.contains("150") ? 150 : 300);
+        final int dpi = dpiStr != null && dpiStr.contains("600") ? 600
+                : (dpiStr != null && dpiStr.contains("150") ? 150 : 300);
         final String mode = (String) cmbMode.getSelectedItem();
         final int alpha = ((Number) spnAlpha.getValue()).intValue();
         final int bg = ((Number) spnBg.getValue()).intValue();
@@ -496,16 +1795,19 @@ public class StickerStudioApp extends JFrame {
         final boolean sheetMode = chkSheetMode.isSelected();
         final String preset = (String) cmbPreset.getSelectedItem();
         final double[] custom = "Custom".equals(preset)
-                ? new double[]{((Number) spnCustomW.getValue()).doubleValue(), ((Number) spnCustomH.getValue()).doubleValue()}
+                ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                        ((Number) spnCustomH.getValue()).doubleValue() }
                 : null;
         final double spacing = ((Number) spnSpacing.getValue()).doubleValue();
         final double margin = ((Number) spnMargin.getValue()).doubleValue();
         final boolean regMarks = chkRegMarks.isSelected();
         final boolean autoRotate = chkAutoRotate.isSelected();
-        final String placementMode = (String) cmbPlacement.getSelectedItem();
+        final String curPlacementMode = placementMode;
         final List<PhotoItem> snapshot = new ArrayList<>(loadedPhotos);
 
-        lblStatus.setText("⏳ Processing...");
+        setStatus("Processing cutlines & layout…", StudioTheme.WARNING);
+        if (progressBar != null)
+            progressBar.setVisible(true);
         new SwingWorker<Void, Void>() {
             List<StickerEngine.SheetPage> pages;
             List<StickerEngine.Placement> placements;
@@ -518,56 +1820,77 @@ public class StickerStudioApp extends JFrame {
             @Override
             protected Void doInBackground() {
                 try {
-                engine.dpi = dpi;
-                List<StickerEngine.Item> items = new ArrayList<>();
-                List<StickerEngine.Item> uniqueTemplates = new ArrayList<>();
-                for (PhotoItem phItem : snapshot) {
-                    BufferedImage srcImg = phItem.rotationDeg == 0 ? phItem.img : engine.rotateImage(phItem.img, phItem.rotationDeg);
-                    if (phItem.flipH) srcImg = engine.flipImage(srcImg, true, false);
-                    BufferedImage trimmed = engine.trimTransparentMargins(srcImg, alpha);
-                    BufferedImage resized = engine.resizeArtwork(trimmed, phItem.targetWMm, null, 100.0);
-                    boolean[][] mask = engine.extractArtworkMask(resized, alpha, bg, fill, mode, 0, 3);
-                    if (bleed > 0) resized = engine.generateArtworkBleed(resized, mask, bleed);
-                    List<List<Point2D.Double>> contours = engine.findContours(mask, minArea);
-                    List<List<Point2D.Double>> polys = engine.generateOffsetPolygons(contours, offset, smooth, join);
-                    StickerEngine.Item tpl = new StickerEngine.Item(resized, polys);
-                    uniqueTemplates.add(tpl);
-                    for (int c = 0; c < phItem.copies; c++) {
-                        items.add(tpl);
-                    }
-                }
-                lastTemplates = uniqueTemplates;
-                if (items.isEmpty()) return null;
-
-                if ("Manual (Drag)".equals(placementMode) && sheetMode) {
-                    if (manualPlacements.size() == items.size()) {
-                        placements = new ArrayList<>();
-                        for (int i = 0; i < items.size(); i++) {
-                            placements.add(new StickerEngine.Placement(items.get(i).img, items.get(i).polys, manualPlacements.get(i).x, manualPlacements.get(i).y));
+                    engine.dpi = dpi;
+                    List<StickerEngine.Item> items = new ArrayList<>();
+                    List<StickerEngine.Item> uniqueTemplates = new ArrayList<>();
+                    for (PhotoItem phItem : snapshot) {
+                        BufferedImage srcImg = phItem.rotationDeg == 0 ? phItem.img
+                                : engine.rotateImage(phItem.img, phItem.rotationDeg);
+                        if (phItem.flipH || phItem.flipV)
+                            srcImg = engine.flipImage(srcImg, phItem.flipH, phItem.flipV);
+                        BufferedImage trimmed = engine.trimTransparentMargins(srcImg, alpha);
+                        BufferedImage resized = engine.resizeArtwork(trimmed, phItem.targetWMm, null, 100.0);
+                        boolean[][] mask = engine.extractArtworkMask(resized, alpha, bg, fill, mode, 0, 3);
+                        if (bleed > 0)
+                            resized = engine.generateArtworkBleed(resized, mask, bleed);
+                        List<List<Point2D.Double>> contours = engine.findContours(mask, minArea);
+                        List<List<Point2D.Double>> polys = engine.generateOffsetPolygons(contours, offset, smooth,
+                                join);
+                        StickerEngine.Item tpl = new StickerEngine.Item(resized, polys);
+                        uniqueTemplates.add(tpl);
+                        for (int c = 0; c < phItem.copies; c++) {
+                            items.add(tpl);
                         }
-                    } else {
-                        placements = engine.computeAutoPlacements(items, preset, custom, spacing, margin, autoRotate);
                     }
-                    StickerEngine.SheetPage page = engine.composeManualSheet(placements, preset, custom, margin, regMarks);
-                    pages = Collections.singletonList(page);
-                    sImg = page.sheetImg; sPolys = page.sheetPolys; pw = page.widthPx; ph = page.heightPx;
-                    statusText = String.format(Locale.US, "✅ %d cutline(s) | Sheet: %.1f×%.1f mm | Manual: %d sticker(s)",
-                            sPolys.size(), StickerEngine.pxToMm(pw, dpi), StickerEngine.pxToMm(ph, dpi), placements.size());
-                } else if (sheetMode) {
-                    pages = engine.buildMultiGraphicSheets(items, preset, custom, spacing, margin, regMarks, autoRotate);
-                    StickerEngine.SheetPage p1 = pages.get(0);
-                    sImg = p1.sheetImg; sPolys = p1.sheetPolys; pw = p1.widthPx; ph = p1.heightPx;
-                    int totalPlaced = pages.stream().mapToInt(p -> p.placedCount).sum();
-                    statusText = String.format(Locale.US, "✅ %d cutline(s) | Sheet: %.1f×%.1f mm | %d sticker(s) across %d page(s)",
-                            sPolys.size(), StickerEngine.pxToMm(pw, dpi), StickerEngine.pxToMm(ph, dpi), totalPlaced, pages.size());
-                } else {
-                    sImg = items.get(0).img; sPolys = items.get(0).polys;
-                    pw = sImg.getWidth(); ph = sImg.getHeight();
-                    pages = Collections.singletonList(new StickerEngine.SheetPage(sImg, sPolys, pw, ph, 1));
-                    statusText = String.format(Locale.US, "✅ %d cutline(s) | Artwork: %.1f×%.1f mm",
-                            sPolys.size(), StickerEngine.pxToMm(pw, dpi), StickerEngine.pxToMm(ph, dpi));
-                }
-                pImg = engine.renderPreview(sImg, sPolys);
+                    lastTemplates = uniqueTemplates;
+                    if (items.isEmpty())
+                        return null;
+
+                    if ("Manual (Drag)".equals(curPlacementMode) && sheetMode) {
+                        if (manualPlacements.size() == items.size()) {
+                            placements = new ArrayList<>();
+                            for (int i = 0; i < items.size(); i++) {
+                                placements.add(new StickerEngine.Placement(items.get(i).img, items.get(i).polys,
+                                        manualPlacements.get(i).x, manualPlacements.get(i).y));
+                            }
+                        } else {
+                            placements = engine.computeAutoPlacements(items, preset, custom, spacing, margin,
+                                    autoRotate);
+                        }
+                        StickerEngine.SheetPage page = engine.composeManualSheet(placements, preset, custom, margin,
+                                regMarks);
+                        pages = new ArrayList<>(Collections.singletonList(page));
+                        sImg = page.sheetImg;
+                        sPolys = page.sheetPolys;
+                        pw = page.widthPx;
+                        ph = page.heightPx;
+                        statusText = String.format(Locale.US, "%d cutline(s)  ·  %.1f×%.1f mm  ·  Manual (%d)",
+                                sPolys.size(), StickerEngine.pxToMm(pw, dpi), StickerEngine.pxToMm(ph, dpi),
+                                placements.size());
+                    } else if (sheetMode) {
+                        pages = engine.buildMultiGraphicSheets(items, preset, custom, spacing, margin, regMarks,
+                                autoRotate);
+                        StickerEngine.SheetPage p1 = pages.get(0);
+                        sImg = p1.sheetImg;
+                        sPolys = p1.sheetPolys;
+                        pw = p1.widthPx;
+                        ph = p1.heightPx;
+                        int totalPlaced = pages.stream().mapToInt(p -> p.placedCount).sum();
+                        statusText = String.format(Locale.US,
+                                "%d cutline(s)  ·  %.1f×%.1f mm  ·  %d sticker(s) on %d page(s)",
+                                sPolys.size(), StickerEngine.pxToMm(pw, dpi), StickerEngine.pxToMm(ph, dpi),
+                                totalPlaced, pages.size());
+                    } else {
+                        sImg = items.get(0).img;
+                        sPolys = items.get(0).polys;
+                        pw = sImg.getWidth();
+                        ph = sImg.getHeight();
+                        pages = new ArrayList<>(
+                                Collections.singletonList(new StickerEngine.SheetPage(sImg, sPolys, pw, ph, 1)));
+                        statusText = String.format(Locale.US, "%d cutline(s)  ·  Artwork %.1f×%.1f mm",
+                                sPolys.size(), StickerEngine.pxToMm(pw, dpi), StickerEngine.pxToMm(ph, dpi));
+                    }
+                    pImg = engine.renderPreview(sImg, sPolys);
                 } catch (Throwable t) {
                     err = t;
                 }
@@ -576,39 +1899,59 @@ public class StickerStudioApp extends JFrame {
 
             @Override
             protected void done() {
-                if (gen != processGen.get()) return;
+                if (gen != processGen.get())
+                    return;
+                if (progressBar != null)
+                    progressBar.setVisible(false);
                 if (err != null) {
-                    lblStatus.setText("❌ Error: " + err.getMessage());
+                    String msg = (err instanceof OutOfMemoryError)
+                            ? "Image too large for available memory — lower DPI or resize photo."
+                            : ("Error: "
+                                    + (err.getMessage() != null ? err.getMessage() : err.getClass().getSimpleName()));
+                    setStatus(msg, StudioTheme.DANGER);
                     return;
                 }
-                if (pImg == null) return;
+                if (pImg == null)
+                    return;
                 multiPages = pages;
                 currentPageIdx = 0;
-                if (placements != null) manualPlacements = placements;
+                if (placements != null)
+                    manualPlacements = placements;
                 sheetImg = sImg;
                 sheetPolys = sPolys;
                 pageW = pw;
                 pageH = ph;
                 previewImg = pImg;
-                lblStatus.setText(statusText);
+                if (sheetPolys.isEmpty()) {
+                    setStatus(
+                            "0 cutlines detected — try switching Detection Mode to white_bg or lowering Alpha Threshold",
+                            StudioTheme.WARNING);
+                } else {
+                    setStatus(statusText, StudioTheme.SUCCESS);
+                }
                 updatePageNav();
+                updateUsageBadge();
                 zoomFit();
             }
         }.execute();
     }
 
     private void zoomFit() {
-        if (previewImg == null) { canvasPanel.repaint(); return; }
-        int cw = Math.max(100, canvasPanel.getWidth() - 40);
-        int ch = Math.max(100, canvasPanel.getHeight() - 40);
+        if (previewImg == null) {
+            canvasPanel.repaint();
+            return;
+        }
+        int cw = Math.max(120, canvasPanel.getWidth() - 64);
+        int ch = Math.max(120, canvasPanel.getHeight() - 64);
         canvasScale = Math.min((double) cw / previewImg.getWidth(), (double) ch / previewImg.getHeight());
-        panX = 0; panY = 0;
+        panX = 0;
+        panY = 0;
         updateZoomLabel();
         canvasPanel.repaint();
     }
 
     private List<StickerEngine.Placement> currentPagePlacements() {
-        if ("Manual (Drag)".equals(cmbPlacement.getSelectedItem()) && !manualPlacements.isEmpty()) {
+        if ("Manual (Drag)".equals(placementMode) && !manualPlacements.isEmpty()) {
             return manualPlacements;
         }
         if (multiPages != null && currentPageIdx >= 0 && currentPageIdx < multiPages.size()) {
@@ -618,13 +1961,19 @@ public class StickerStudioApp extends JFrame {
     }
 
     private void fillCurrentPageSpace() {
-        if (multiPages == null || multiPages.isEmpty() || lastTemplates.isEmpty()) return;
-        if (currentPageIdx < 0 || currentPageIdx >= multiPages.size()) return;
+        if (multiPages == null || multiPages.isEmpty() || lastTemplates.isEmpty()) {
+            setStatus("Add and process photos first", StudioTheme.CYAN);
+            return;
+        }
+        if (currentPageIdx < 0 || currentPageIdx >= multiPages.size())
+            return;
         String preset = (String) cmbPreset.getSelectedItem();
         double[] custom = "Custom".equals(preset)
-                ? new double[]{((Number) spnCustomW.getValue()).doubleValue(), ((Number) spnCustomH.getValue()).doubleValue()}
+                ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                        ((Number) spnCustomH.getValue()).doubleValue() }
                 : null;
         StickerEngine.SheetPage cur = multiPages.get(currentPageIdx);
+        int before = cur.placedCount;
         StickerEngine.SheetPage filled = engine.fillRemainingSpace(
                 cur, lastTemplates, preset, custom,
                 ((Number) spnSpacing.getValue()).doubleValue(),
@@ -634,16 +1983,26 @@ public class StickerStudioApp extends JFrame {
         sheetImg = filled.sheetImg;
         sheetPolys = filled.sheetPolys;
         previewImg = engine.renderPreview(sheetImg, sheetPolys);
-        lblStatus.setText("✅ Filled remaining space: " + filled.placedCount + " sticker(s) on page " + (currentPageIdx + 1));
+        int added = filled.placedCount - before;
+        if (added > 0) {
+            setStatus("Added " + added + " sticker(s) to fill empty space (" + filled.placedCount + " total)",
+                    StudioTheme.SUCCESS);
+        } else {
+            setStatus("Sheet is already full — no more stickers fit on page " + (currentPageIdx + 1), StudioTheme.CYAN);
+        }
         canvasPanel.repaint();
     }
 
     private void autoAlignCurrentPage() {
         List<StickerEngine.Placement> list = currentPagePlacements();
-        if (list.isEmpty()) return;
+        if (list.isEmpty()) {
+            setStatus("Add photos in Sheet Mode first", StudioTheme.CYAN);
+            return;
+        }
         String preset = (String) cmbPreset.getSelectedItem();
         double[] custom = "Custom".equals(preset)
-                ? new double[]{((Number) spnCustomW.getValue()).doubleValue(), ((Number) spnCustomH.getValue()).doubleValue()}
+                ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                        ((Number) spnCustomH.getValue()).doubleValue() }
                 : null;
         int marginPx = (int) StickerEngine.mmToPx(((Number) spnMargin.getValue()).doubleValue(), engine.dpi);
         engine.alignPlacementsForCutting(list, pageW, pageH, marginPx);
@@ -655,14 +2014,14 @@ public class StickerStudioApp extends JFrame {
         sheetImg = updated.sheetImg;
         sheetPolys = updated.sheetPolys;
         previewImg = engine.renderPreview(sheetImg, sheetPolys);
-        lblStatus.setText("✅ Auto-aligned all cutlines symmetrically for cutting");
+        setStatus("Auto-aligned all cutlines symmetrically for cutting", StudioTheme.SUCCESS);
         canvasPanel.repaint();
     }
 
     private void rotateSelectedSticker() {
         List<StickerEngine.Placement> list = currentPagePlacements();
         if (selectedStickerIdx < 0 || selectedStickerIdx >= list.size()) {
-            lblStatus.setText("ℹ️ Click any sticker on the sheet first, then press R or click Rotate Selected");
+            setStatus("Click a sticker on the sheet first, then press R to rotate", StudioTheme.CYAN);
             return;
         }
         StickerEngine.Placement p = list.get(selectedStickerIdx);
@@ -675,7 +2034,8 @@ public class StickerStudioApp extends JFrame {
 
         String preset = (String) cmbPreset.getSelectedItem();
         double[] custom = "Custom".equals(preset)
-                ? new double[]{((Number) spnCustomW.getValue()).doubleValue(), ((Number) spnCustomH.getValue()).doubleValue()}
+                ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                        ((Number) spnCustomH.getValue()).doubleValue() }
                 : null;
         StickerEngine.SheetPage updated = engine.composeManualSheet(list, preset, custom,
                 ((Number) spnMargin.getValue()).doubleValue(), chkRegMarks.isSelected());
@@ -685,13 +2045,14 @@ public class StickerStudioApp extends JFrame {
         sheetImg = updated.sheetImg;
         sheetPolys = updated.sheetPolys;
         previewImg = engine.renderPreview(sheetImg, sheetPolys);
+        setStatus("Rotated sticker #" + (selectedStickerIdx + 1) + " by 90°", StudioTheme.SUCCESS);
         canvasPanel.repaint();
     }
 
     private void flipSelectedSticker(boolean horizontal, boolean vertical) {
         List<StickerEngine.Placement> list = currentPagePlacements();
         if (selectedStickerIdx < 0 || selectedStickerIdx >= list.size()) {
-            lblStatus.setText("ℹ️ Click any sticker on the sheet first, then press F or V to reflect it");
+            setStatus("Click a sticker on the sheet first, then press F / V to flip", StudioTheme.CYAN);
             return;
         }
         StickerEngine.Placement p = list.get(selectedStickerIdx);
@@ -701,7 +2062,8 @@ public class StickerStudioApp extends JFrame {
 
         String preset = (String) cmbPreset.getSelectedItem();
         double[] custom = "Custom".equals(preset)
-                ? new double[]{((Number) spnCustomW.getValue()).doubleValue(), ((Number) spnCustomH.getValue()).doubleValue()}
+                ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                        ((Number) spnCustomH.getValue()).doubleValue() }
                 : null;
         StickerEngine.SheetPage updated = engine.composeManualSheet(list, preset, custom,
                 ((Number) spnMargin.getValue()).doubleValue(), chkRegMarks.isSelected());
@@ -711,6 +2073,52 @@ public class StickerStudioApp extends JFrame {
         sheetImg = updated.sheetImg;
         sheetPolys = updated.sheetPolys;
         previewImg = engine.renderPreview(sheetImg, sheetPolys);
+        setStatus("Flipped sticker #" + (selectedStickerIdx + 1) + (horizontal ? " horizontally" : " vertically"),
+                StudioTheme.SUCCESS);
+        canvasPanel.repaint();
+    }
+
+    private void duplicateSelectedSticker() {
+        List<StickerEngine.Placement> list = currentPagePlacements();
+        if (selectedStickerIdx < 0 || selectedStickerIdx >= list.size()) {
+            setStatus("Click a sticker on the sheet first, then press Ctrl+D to duplicate", StudioTheme.CYAN);
+            return;
+        }
+        StickerEngine.Placement src = list.get(selectedStickerIdx);
+        int nx = Math.min(Math.max(0, pageW - src.img.getWidth()), src.x + 36);
+        int ny = Math.min(Math.max(0, pageH - src.img.getHeight()), src.y + 36);
+        StickerEngine.Placement clone = new StickerEngine.Placement(src.img, src.polys, nx, ny, src.sourceIdx);
+        list.add(clone);
+        selectedStickerIdx = list.size() - 1;
+        rebuildCurrentSheet(list);
+        setStatus("Duplicated sticker — drag or align to position", StudioTheme.SUCCESS);
+    }
+
+    private void deleteSelectedSticker() {
+        List<StickerEngine.Placement> list = currentPagePlacements();
+        if (selectedStickerIdx < 0 || selectedStickerIdx >= list.size())
+            return;
+        list.remove(selectedStickerIdx);
+        selectedStickerIdx = -1;
+        rebuildCurrentSheet(list);
+        setStatus("Removed sticker from sheet", StudioTheme.CYAN);
+    }
+
+    private void rebuildCurrentSheet(List<StickerEngine.Placement> list) {
+        String preset = (String) cmbPreset.getSelectedItem();
+        double[] custom = "Custom".equals(preset)
+                ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                        ((Number) spnCustomH.getValue()).doubleValue() }
+                : null;
+        StickerEngine.SheetPage updated = engine.composeManualSheet(list, preset, custom,
+                ((Number) spnMargin.getValue()).doubleValue(), chkRegMarks.isSelected());
+        if (multiPages != null && currentPageIdx >= 0 && currentPageIdx < multiPages.size()) {
+            multiPages.set(currentPageIdx, updated);
+        }
+        sheetImg = updated.sheetImg;
+        sheetPolys = updated.sheetPolys;
+        previewImg = engine.renderPreview(sheetImg, sheetPolys);
+        updateUsageBadge();
         canvasPanel.repaint();
     }
 
@@ -718,49 +2126,1239 @@ public class StickerStudioApp extends JFrame {
         lblZoom.setText(Math.round(canvasScale * 100) + "%");
     }
 
+    // ── Pro Features & Dialogs ───────────────────────────────────────
     private boolean requireProFeature(String featureName) {
-        if (licenseManager.isLicensed()) return true;
+        if (licenseManager.isLicensed())
+            return true;
         int opt = JOptionPane.showConfirmDialog(this,
                 featureName + " is a Pro feature.\n\nActivate a Pro License key now?",
                 "Pro License Required", JOptionPane.YES_NO_OPTION);
-        if (opt == JOptionPane.YES_OPTION) openLicenseDialog();
+        if (opt == JOptionPane.YES_OPTION)
+            openLicenseDialog();
         return licenseManager.isLicensed();
     }
 
-    private void openBgRemover() {
-        if (!requireProFeature("Background Remover")) return;
-        if (loadedPhotos.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Add a photo first.");
-            return;
-        }
-        String tolStr = JOptionPane.showInputDialog(this, "Color tolerance (10–80, default 32):", "32");
-        if (tolStr == null) return;
-        int tol = 32;
-        try { tol = Math.max(5, Math.min(120, Integer.parseInt(tolStr.trim()))); } catch (NumberFormatException ignored) {}
-        for (PhotoItem it : loadedPhotos) {
-            it.img = engine.removeBackground(it.img, tol);
-        }
+    // ── More Tools Menu & Extras Actions ─────────────────────────────
+    private void showMoreToolsMenu(Component anchor) {
+        JPopupMenu menu = new JPopupMenu();
+        menu.setBackground(StudioTheme.BG_CARD);
+        menu.setBorder(BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1));
+        menu.add(simpleToolItem("Barcode Sticker (Code 39)…", IconKind.FILE_IMG, e -> openBarcodeDialog()));
+        menu.add(simpleToolItem("Curved / Circle Text Label…", IconKind.ROTATE, e -> openCurvedTextDialog()));
+        menu.add(simpleToolItem("Batch Name Labels (CSV / List)…", IconKind.LAYERS, e -> openBatchLabelsDialog()));
+        menu.addSeparator();
+        menu.add(simpleToolItem("Save Project (.ssp Encrypted)…", IconKind.SAVE, e -> saveProjectAction()));
+        menu.add(simpleToolItem("Open Project (.ssp)…", IconKind.FOLDER, e -> openProjectAction()));
+        menu.addSeparator();
+        menu.add(simpleToolItem("Dual-Layer SVG (KissCut + DieCut)", IconKind.FILE_SVG, e -> exportDualLayerSvgAction()));
+        menu.add(simpleToolItem("Watermarked Client Proof PNG", IconKind.FILE_IMG, e -> exportWatermarkedProofAction()));
+        menu.add(simpleToolItem("Printable Job Ticket Slip", IconKind.FILE_PDF, e -> exportJobSlipAction()));
+        menu.addSeparator();
+        menu.add(simpleToolItem("Sheet Cost & Profit Calculator", IconKind.SLIDERS, e -> openCostCalculator()));
+        menu.show(anchor, 0, anchor.getHeight() + 2);
+    }
+
+    private JMenuItem simpleToolItem(String text, IconKind icon, ActionListener al) {
+        JMenuItem mi = new JMenuItem(text, new VectorIcon(icon, 14, StudioTheme.TEXT_PRIMARY));
+        mi.setFont(StudioTheme.FONT_SMALL_BOLD);
+        mi.setForeground(StudioTheme.TEXT_PRIMARY);
+        mi.setBackground(StudioTheme.BG_CARD);
+        mi.setBorder(new EmptyBorder(6, 12, 6, 16));
+        mi.addActionListener(al);
+        return mi;
+    }
+
+    private void addGeneratedPhoto(String name, BufferedImage img) {
+        pushUndo();
+        PhotoItem it = new PhotoItem();
+        it.name = name;
+        it.originalImg = img;
+        it.img = img;
+        loadedPhotos.add(it);
+        markDirty();
         manualPlacements.clear();
         renderPhotosList();
         runProcessing();
-        JOptionPane.showMessageDialog(this, "Background removed from " + loadedPhotos.size() + " photo(s).");
     }
 
-    private void openEnhancer() {
-        if (!requireProFeature("Image Enhancer")) return;
+    private void openBarcodeDialog() {
+        String code = JOptionPane.showInputDialog(this, "Enter barcode value (A-Z, 0-9, -, .):", "SSP-2026-01");
+        if (code == null || code.isBlank()) return;
+        String label = JOptionPane.showInputDialog(this, "Optional caption under barcode:", code.trim().toUpperCase(Locale.US));
+        BufferedImage img = StudioExtras.renderBarcodeSticker(code, label, 130);
+        addGeneratedPhoto("barcode_" + code.trim().replaceAll("[^A-Za-z0-9_-]", "") + ".png", img);
+        setStatus("Added scannable Code 39 barcode sticker", StudioTheme.SUCCESS);
+    }
+
+    private void openCurvedTextDialog() {
+        JDialog dlg = new JDialog(this, "Curved / Circle Text Label", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 0));
+        dlg.setSize(720, 440);
+
+        JPanel hdr = new JPanel(new BorderLayout());
+        hdr.setBackground(StudioTheme.BG_SHELL);
+        hdr.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(12, 18, 12, 18)));
+        JLabel t = new JLabel("Curved / Circle Text Label");
+        t.setFont(StudioTheme.FONT_TITLE);
+        t.setForeground(StudioTheme.TEXT_PRIMARY);
+        hdr.add(t, BorderLayout.WEST);
+
+        JTextField tf = new JTextField("HANDMADE WITH LOVE", 22);
+        tf.setBackground(StudioTheme.BG_INPUT);
+        tf.setForeground(StudioTheme.TEXT_PRIMARY);
+        tf.setCaretColor(StudioTheme.ACCENT_HOVER);
+        tf.setFont(StudioTheme.FONT_BODY_BOLD);
+        tf.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1, false),
+                new EmptyBorder(6, 10, 6, 10)));
+        JComboBox<String> cmbFont = StudioTheme.createFontComboBox();
+
+        ColorPickerField pickText = new ColorPickerField(Color.WHITE);
+        ColorPickerField pickBg = new ColorPickerField(StudioTheme.ACCENT);
+        ColorPickerField pickBorder = new ColorPickerField(Color.WHITE);
+
+        JPanel previewBox = createPreviewBox("LIVE BADGE PREVIEW", () ->
+                StudioExtras.renderCurvedText(tf.getText(), (String) cmbFont.getSelectedItem(),
+                        460, pickText.getColor(), pickBg.getColor(), pickBorder.getColor(), 12));
+
+        JPanel controls = new JPanel();
+        controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+        controls.setPreferredSize(new Dimension(282, 0));
+        controls.setBackground(StudioTheme.BG_PANEL);
+        controls.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(14, 14, 14, 14)));
+        tf.setAlignmentX(Component.LEFT_ALIGNMENT);
+        tf.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        controls.add(tf);
+        controls.add(Box.createVerticalStrut(10));
+        controls.add(StudioTheme.formRow("Font (↑↓ / scroll)", cmbFont));
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(StudioTheme.formRow("Text Color", pickText));
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(StudioTheme.formRow("Badge Color", pickBg));
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(StudioTheme.formRow("Border Color", pickBorder));
+        controls.add(Box.createVerticalStrut(8));
+        JLabel tip = new JLabel("Use ↑ / ↓ keys to preview fonts · Type #HEX codes");
+        tip.setFont(StudioTheme.FONT_MICRO);
+        tip.setForeground(StudioTheme.TEXT_MUTED);
+        tip.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(tip);
+        controls.add(Box.createVerticalGlue());
+
+        tf.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
+        });
+        cmbFont.addActionListener(e -> previewBox.repaint());
+        pickText.addChangeListener(previewBox::repaint);
+        pickBg.addChangeListener(previewBox::repaint);
+        pickBorder.addChangeListener(previewBox::repaint);
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+        foot.setBackground(StudioTheme.BG_SHELL);
+        foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER));
+        StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
+        cancel.addActionListener(e -> dlg.dispose());
+        StudioButton add = new StudioButton("Add to Sheet", IconKind.PLUS, ButtonVariant.PRIMARY);
+        add.addActionListener(e -> {
+            String text = tf.getText();
+            if (text == null || text.isBlank()) return;
+            BufferedImage img = StudioExtras.renderCurvedText(text, (String) cmbFont.getSelectedItem(),
+                    640, pickText.getColor(), pickBg.getColor(), pickBorder.getColor(), 14);
+            addGeneratedPhoto("curved_badge.png", img);
+            setStatus("Added curved badge (" + cmbFont.getSelectedItem() + ")", StudioTheme.SUCCESS);
+            dlg.dispose();
+        });
+        foot.add(cancel);
+        foot.add(add);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(previewBox, BorderLayout.CENTER);
+        dlg.add(controls, BorderLayout.EAST);
+        dlg.add(foot, BorderLayout.SOUTH);
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
+    }
+
+    private void openBatchLabelsDialog() {
+        JTextArea area = new JTextArea("Alice\nBob\nCharlie\nDavid\nEmma", 7, 28);
+        area.setBackground(StudioTheme.BG_INPUT);
+        area.setForeground(StudioTheme.TEXT_PRIMARY);
+        area.setCaretColor(StudioTheme.ACCENT_HOVER);
+        area.setFont(StudioTheme.FONT_BODY);
+        JComboBox<String> cmbFont = StudioTheme.createFontComboBox();
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.setOpaque(false);
+        p.add(new JScrollPane(area), BorderLayout.CENTER);
+        p.add(StudioTheme.formRow("Font (all system)", cmbFont), BorderLayout.SOUTH);
+        int opt = JOptionPane.showConfirmDialog(this, p,
+                "Paste Names / Labels (one per line or comma-separated)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (opt != JOptionPane.OK_OPTION) return;
+        String raw = area.getText();
+        if (raw == null || raw.isBlank()) return;
+        String fontFam = (String) cmbFont.getSelectedItem();
+        String[] parts = raw.split("[,\\r\\n]+");
+        pushUndo();
+        int count = 0;
+        for (String s : parts) {
+            String nm = s.trim();
+            if (nm.isEmpty()) continue;
+            BufferedImage img = StudioExtras.renderLabelSticker(nm, fontFam, Color.WHITE, new Color(25, 25, 25), 54);
+            PhotoItem it = new PhotoItem();
+            it.name = nm.replaceAll("[^A-Za-z0-9 _-]", "") + ".png";
+            it.originalImg = img;
+            it.img = img;
+            loadedPhotos.add(it);
+            count++;
+        }
+        if (count > 0) {
+            markDirty();
+            manualPlacements.clear();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Generated " + count + " batch label sticker(s) with " + fontFam, StudioTheme.SUCCESS);
+        }
+    }
+
+    private void saveProjectAction() {
         if (loadedPhotos.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Add a photo first.");
+            setStatus("Add photos before saving a project", StudioTheme.WARNING);
             return;
         }
-        PhotoItem first = loadedPhotos.get(0);
-        first.img = engine.enhanceImage(first.img, 1.0, 0.3, 1.2, 2.0, true, true);
-        renderPhotosList();
-        runProcessing();
-        JOptionPane.showMessageDialog(this, "Enhanced & upscaled 2x: " + first.name);
+        File f = promptSaveFile(outputDir, "sticker_project", "Encrypted Project (.ssp)", "ssp");
+        if (f == null) return;
+        try {
+            Properties s = new Properties();
+            s.setProperty("pagePreset", String.valueOf(cmbPreset.getSelectedItem()));
+            s.setProperty("canvasW", String.valueOf(((Number) spnCustomW.getValue()).doubleValue()));
+            s.setProperty("canvasH", String.valueOf(((Number) spnCustomH.getValue()).doubleValue()));
+            s.setProperty("dpi", String.valueOf(cmbDpi.getSelectedItem()));
+            s.setProperty("offset", String.valueOf(((Number) spnOffset.getValue()).doubleValue()));
+            s.setProperty("spacing", String.valueOf(((Number) spnSpacing.getValue()).doubleValue()));
+            s.setProperty("margin", String.valueOf(((Number) spnMargin.getValue()).doubleValue()));
+            StudioExtras.saveEncryptedProject(f, loadedPhotos, s);
+            dirty = false;
+            setStatus("Saved encrypted project: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception ex) {
+            setStatus("Project save failed: " + ex.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void openProjectAction() {
+        JFileChooser fc = new JFileChooser(outputDir);
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Sticker Studio Project (*.ssp)", "ssp"));
+        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION || fc.getSelectedFile() == null) return;
+        try {
+            Map<String, Object> data = StudioExtras.loadEncryptedProject(fc.getSelectedFile());
+            Properties s = (Properties) data.get("settings");
+            List<StudioExtras.SavedPhoto> list = (List<StudioExtras.SavedPhoto>) data.get("photos");
+            pushUndo();
+            loadedPhotos.clear();
+            for (StudioExtras.SavedPhoto sp : list) {
+                BufferedImage img = engine.loadImage(sp.pngBytes);
+                PhotoItem it = new PhotoItem();
+                it.name = sp.name;
+                it.originalImg = img;
+                it.img = img;
+                it.copies = sp.copies;
+                it.sizeMode = sp.sizeMode;
+                it.targetWMm = sp.targetWMm;
+                it.rotationDeg = sp.rotationDeg;
+                it.flipH = sp.flipH;
+                it.flipV = sp.flipV;
+                loadedPhotos.add(it);
+            }
+            if (s != null) {
+                syncingCanvasSize = true;
+                cmbPreset.setSelectedItem(s.getProperty("pagePreset", "A4"));
+                spnCustomW.setValue(clampDouble(s.getProperty("canvasW"), 210.0, 50.0, 2000.0));
+                spnCustomH.setValue(clampDouble(s.getProperty("canvasH"), 297.0, 50.0, 2000.0));
+                cmbDpi.setSelectedItem(s.getProperty("dpi", "300 DPI"));
+                spnOffset.setValue(clampDouble(s.getProperty("offset"), 2.0, 0.0, 15.0));
+                spnSpacing.setValue(clampDouble(s.getProperty("spacing"), 5.0, 1.0, 30.0));
+                spnMargin.setValue(clampDouble(s.getProperty("margin"), 10.0, 2.0, 40.0));
+                syncingCanvasSize = false;
+            }
+            manualPlacements.clear();
+            updateSheetSpecBadge();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Opened project: " + fc.getSelectedFile().getName(), StudioTheme.SUCCESS);
+        } catch (Exception ex) {
+            setStatus("Failed to open project: " + ex.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    private void exportDualLayerSvgAction() {
+        File f = chooseSave("sticker_dual_layer.svg", "Dual-Layer SVG (KissCut + DieCut)", "svg");
+        if (f == null) return;
+        try {
+            StudioExtras.exportDualLayerSvg(pageW, pageH, engine.dpi, sheetPolys, 2.0, f);
+            setStatus("Saved dual-layer SVG: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception ex) {
+            setStatus("Dual-layer SVG failed: " + ex.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    private void exportWatermarkedProofAction() {
+        if (previewImg == null) { setStatus("Add photos first", StudioTheme.WARNING); return; }
+        File f = promptSaveFile(outputDir, "client_proof", "Watermarked Proof PNG", "png");
+        if (f == null) return;
+        try {
+            BufferedImage proof = StudioExtras.renderWatermarkedProof(previewImg, "SAMPLE PROOF");
+            engine.exportPngPreview(proof, f);
+            setStatus("Saved watermarked client proof: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception ex) {
+            setStatus("Proof export failed: " + ex.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    private void exportJobSlipAction() {
+        String cust = JOptionPane.showInputDialog(this, "Customer / Order name (optional):", "");
+        if (cust == null) return;
+        File f = promptSaveFile(outputDir, "job_ticket", "Job Ticket PNG", "png");
+        if (f == null) return;
+        try {
+            double[] wh = currentCanvasSizeMm();
+            int pages = Math.max(1, multiPages != null ? multiPages.size() : 1);
+            int total = multiPages != null && !multiPages.isEmpty()
+                    ? multiPages.stream().mapToInt(pg -> pg.placedCount).sum()
+                    : loadedPhotos.stream().mapToInt(ph -> ph.copies).sum();
+            BufferedImage slip = StudioExtras.renderJobSlip(cust, String.valueOf(cmbPreset.getSelectedItem()),
+                    wh[0], wh[1], engine.dpi, pages, total,
+                    ((Number) spnOffset.getValue()).doubleValue(),
+                    ((Number) spnMargin.getValue()).doubleValue(),
+                    ((Number) spnSpacing.getValue()).doubleValue());
+            engine.exportPngPreview(slip, f);
+            setStatus("Saved job ticket: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception ex) {
+            setStatus("Job ticket export failed: " + ex.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    // ── Text / Label Sticker Tool ────────────────────────────────────
+    private void openTextStickerDialog() {
+        JDialog dlg = new JDialog(this, "Create Text Sticker", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 0));
+        dlg.setSize(760, 480);
+
+        JPanel hdr = new JPanel(new BorderLayout());
+        hdr.setBackground(StudioTheme.BG_SHELL);
+        hdr.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(12, 18, 12, 18)));
+        JLabel t = new JLabel("Text / Label Sticker");
+        t.setFont(StudioTheme.FONT_TITLE);
+        t.setForeground(StudioTheme.TEXT_PRIMARY);
+        hdr.add(t, BorderLayout.WEST);
+
+        String[] colorNames = { "Black", "White", "Red", "Blue", "Gold", "Pink", "Emerald" };
+        Color[] colorVals = { Color.BLACK, Color.WHITE, new Color(220, 38, 38), StudioTheme.ACCENT,
+                new Color(234, 179, 8), new Color(236, 72, 153), new Color(16, 185, 129) };
+
+        JTextField tfText = new JTextField("YOUR TEXT");
+        tfText.setBackground(StudioTheme.BG_INPUT);
+        tfText.setForeground(StudioTheme.TEXT_PRIMARY);
+        tfText.setCaretColor(StudioTheme.ACCENT_HOVER);
+        tfText.setFont(StudioTheme.FONT_BODY_BOLD);
+        tfText.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1, false),
+                new EmptyBorder(6, 10, 6, 10)));
+
+        JComboBox<String> cmbFont = StudioTheme.createFontComboBox();
+        ColorPickerField pickTextCol = new ColorPickerField(Color.WHITE);
+        ColorPickerField pickOutCol = new ColorPickerField(Color.BLACK);
+        JSlider slSize = StudioTheme.createSlider(40, 220, 110);
+        JSlider slOutline = StudioTheme.createSlider(0, 24, 10);
+        StudioToggle chkBold = new StudioToggle("Bold", true);
+        StudioToggle chkItalic = new StudioToggle("Italic", false);
+
+        java.util.function.Supplier<BufferedImage> renderText = () -> {
+            String txt = tfText.getText() == null || tfText.getText().isBlank() ? "TEXT" : tfText.getText();
+            int style = (chkBold.isSelected() ? Font.BOLD : 0) | (chkItalic.isSelected() ? Font.ITALIC : 0);
+            int fSize = slSize.getValue();
+            int outline = slOutline.getValue();
+            Font fnt = new Font((String) cmbFont.getSelectedItem(), style, fSize);
+            BufferedImage probe = new BufferedImage(10, 10, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D pg = probe.createGraphics();
+            pg.setFont(fnt);
+            FontMetrics fm = pg.getFontMetrics();
+            int tw = Math.max(40, fm.stringWidth(txt));
+            int th = Math.max(40, fm.getAscent() + fm.getDescent());
+            pg.dispose();
+            int pad = outline + 18;
+            BufferedImage img = new BufferedImage(tw + pad * 2, th + pad * 2, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = img.createGraphics();
+            StudioTheme.enableAA(g2);
+            g2.setFont(fnt);
+            java.awt.font.TextLayout tl = new java.awt.font.TextLayout(txt, fnt, g2.getFontRenderContext());
+            java.awt.Shape shape = tl.getOutline(java.awt.geom.AffineTransform.getTranslateInstance(pad, pad + fm.getAscent()));
+            if (outline > 0) {
+                g2.setColor(pickOutCol.getColor());
+                g2.setStroke(new BasicStroke(outline * 2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.draw(shape);
+            }
+            g2.setColor(pickTextCol.getColor());
+            g2.fill(shape);
+            g2.dispose();
+            return img;
+        };
+
+        JPanel previewBox = createPreviewBox("TEXT STICKER PREVIEW", renderText);
+        JPanel controls = new JPanel();
+        controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+        controls.setPreferredSize(new Dimension(270, 0));
+        controls.setBackground(StudioTheme.BG_PANEL);
+        controls.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(12, 14, 12, 14)));
+        tfText.setAlignmentX(Component.LEFT_ALIGNMENT);
+        tfText.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        controls.add(tfText);
+        controls.add(Box.createVerticalStrut(10));
+        controls.add(StudioTheme.formRow("Font", cmbFont));
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(StudioTheme.formRow("Text Color", pickTextCol));
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(StudioTheme.formRow("Outline Color", pickOutCol));
+        controls.add(Box.createVerticalStrut(8));
+        controls.add(sliderRow("Font Size", slSize, v -> v + " px"));
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(sliderRow("Outline", slOutline, v -> v + " px"));
+        controls.add(Box.createVerticalStrut(6));
+        chkBold.setAlignmentX(Component.LEFT_ALIGNMENT);
+        chkItalic.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(chkBold);
+        controls.add(chkItalic);
+
+        Runnable upd = previewBox::repaint;
+        tfText.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { upd.run(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { upd.run(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { upd.run(); }
+        });
+        cmbFont.addActionListener(e -> upd.run());
+        pickTextCol.addChangeListener(upd);
+        pickOutCol.addChangeListener(upd);
+        slSize.addChangeListener(e -> upd.run());
+        slOutline.addChangeListener(e -> upd.run());
+        chkBold.addActionListener(e -> upd.run());
+        chkItalic.addActionListener(e -> upd.run());
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+        foot.setBackground(StudioTheme.BG_SHELL);
+        foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER));
+        StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
+        cancel.addActionListener(e -> dlg.dispose());
+        StudioButton add = new StudioButton("Add to Sheet", IconKind.PLUS, ButtonVariant.PRIMARY);
+        add.addActionListener(e -> {
+            pushUndo();
+            BufferedImage created = renderText.get();
+            PhotoItem item = new PhotoItem();
+            String nm = tfText.getText().trim();
+            item.name = (nm.isEmpty() ? "Text" : nm.substring(0, Math.min(18, nm.length()))) + ".png";
+            item.originalImg = created;
+            item.img = created;
+            loadedPhotos.add(item);
+            markDirty();
+            manualPlacements.clear();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Added text sticker: " + item.name, StudioTheme.SUCCESS);
+            dlg.dispose();
+        });
+        foot.add(cancel);
+        foot.add(add);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(previewBox, BorderLayout.CENTER);
+        dlg.add(controls, BorderLayout.EAST);
+        dlg.add(foot, BorderLayout.SOUTH);
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
+    }
+
+    // ── Shape Crop Tool (Circle, Rounded Rect, Heart, Star, Hexagon) ─
+    private void openShapeCropDialog() {
+        if (loadedPhotos.isEmpty()) {
+            setStatus("Add a photo first before cropping to a shape", StudioTheme.CYAN);
+            return;
+        }
+        JDialog dlg = new JDialog(this, "Shape Crop Studio", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 0));
+        dlg.setSize(760, 480);
+
+        JPanel hdr = new JPanel(new BorderLayout());
+        hdr.setBackground(StudioTheme.BG_SHELL);
+        hdr.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(12, 18, 12, 18)));
+        JLabel t = new JLabel("Shape Crop Studio");
+        t.setFont(StudioTheme.FONT_TITLE);
+        t.setForeground(StudioTheme.TEXT_PRIMARY);
+        String[] names = loadedPhotos.stream().map(p -> p.name).toArray(String[]::new);
+        JComboBox<String> cmbPhoto = StudioTheme.createComboBox(names, names[0]);
+        cmbPhoto.setPreferredSize(new Dimension(190, 28));
+        hdr.add(t, BorderLayout.WEST);
+        hdr.add(cmbPhoto, BorderLayout.EAST);
+
+        String[] shapes = { "Circle", "Rounded Square", "Star (5-pt)", "Heart", "Hexagon" };
+        JComboBox<String> cmbShape = StudioTheme.createComboBox(shapes, "Circle");
+        ColorPickerField pickBorderCol = new ColorPickerField(Color.WHITE);
+        JSlider slBorder = StudioTheme.createSlider(0, 24, 8);
+
+        java.util.function.Function<BufferedImage, BufferedImage> applyShape = src -> {
+            int s = Math.min(src.getWidth(), src.getHeight());
+            int ox = (src.getWidth() - s) / 2, oy = (src.getHeight() - s) / 2;
+            int pad = slBorder.getValue() + 4;
+            int outS = s + pad * 2;
+            BufferedImage out = new BufferedImage(outS, outS, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = out.createGraphics();
+            StudioTheme.enableAA(g2);
+            java.awt.Shape sh = buildStickerShape((String) cmbShape.getSelectedItem(), pad, pad, s);
+            g2.setClip(sh);
+            g2.drawImage(src, pad, pad, pad + s, pad + s, ox, oy, ox + s, oy + s, null);
+            g2.setClip(null);
+            Color bc = pickBorderCol.getColor();
+            int bw = slBorder.getValue();
+            if (bc != null && bw > 0) {
+                g2.setColor(bc);
+                g2.setStroke(new BasicStroke(bw, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.draw(sh);
+            }
+            g2.dispose();
+            return out;
+        };
+
+        JPanel previewBox = createPreviewBox("SHAPE PREVIEW", () -> {
+            BufferedImage src = scaleForPreview(loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex())).img, 360);
+            return applyShape.apply(src);
+        });
+
+        JPanel controls = new JPanel();
+        controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+        controls.setPreferredSize(new Dimension(260, 0));
+        controls.setBackground(StudioTheme.BG_PANEL);
+        controls.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(14, 14, 14, 14)));
+        controls.add(StudioTheme.formRow("Shape", cmbShape));
+        controls.add(Box.createVerticalStrut(8));
+        controls.add(StudioTheme.formRow("Border Color", pickBorderCol));
+        controls.add(Box.createVerticalStrut(10));
+        controls.add(sliderRow("Border Width", slBorder, v -> v + " px"));
+        controls.add(Box.createVerticalGlue());
+
+        cmbPhoto.addActionListener(e -> previewBox.repaint());
+        cmbShape.addActionListener(e -> previewBox.repaint());
+        pickBorderCol.addChangeListener(previewBox::repaint);
+        slBorder.addChangeListener(e -> previewBox.repaint());
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+        foot.setBackground(StudioTheme.BG_SHELL);
+        foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER));
+        StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
+        cancel.addActionListener(e -> dlg.dispose());
+        StudioButton apply = new StudioButton("Apply Shape", IconKind.FILL, ButtonVariant.PRIMARY);
+        apply.addActionListener(e -> {
+            pushUndo();
+            PhotoItem target = loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex()));
+            target.img = applyShape.apply(target.img);
+            markDirty();
+            manualPlacements.clear();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Applied " + cmbShape.getSelectedItem() + " shape to " + target.name, StudioTheme.SUCCESS);
+            dlg.dispose();
+        });
+        foot.add(cancel);
+        foot.add(apply);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(previewBox, BorderLayout.CENTER);
+        dlg.add(controls, BorderLayout.EAST);
+        dlg.add(foot, BorderLayout.SOUTH);
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
+    }
+
+    private java.awt.Shape buildStickerShape(String name, double x, double y, double s) {
+        if ("Rounded Square".equals(name)) {
+            return new RoundRectangle2D.Double(x, y, s, s, s * 0.24, s * 0.24);
+        }
+        if ("Hexagon".equals(name)) {
+            java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
+            double cx = x + s / 2.0, cy = y + s / 2.0, r = s / 2.0;
+            for (int i = 0; i < 6; i++) {
+                double a = Math.toRadians(60 * i - 30);
+                double px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
+                if (i == 0) p.moveTo(px, py); else p.lineTo(px, py);
+            }
+            p.closePath();
+            return p;
+        }
+        if ("Star (5-pt)".equals(name)) {
+            java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
+            double cx = x + s / 2.0, cy = y + s / 2.0, outer = s * 0.5, inner = s * 0.22;
+            for (int i = 0; i < 10; i++) {
+                double r = (i % 2 == 0) ? outer : inner;
+                double a = Math.toRadians(i * 36 - 90);
+                double px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
+                if (i == 0) p.moveTo(px, py); else p.lineTo(px, py);
+            }
+            p.closePath();
+            return p;
+        }
+        if ("Heart".equals(name)) {
+            java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
+            p.moveTo(x + s * 0.50, y + s * 0.90);
+            p.curveTo(x + s * 0.12, y + s * 0.64, x + s * 0.04, y + s * 0.28, x + s * 0.26, y + s * 0.16);
+            p.curveTo(x + s * 0.40, y + s * 0.08, x + s * 0.50, y + s * 0.20, x + s * 0.50, y + s * 0.30);
+            p.curveTo(x + s * 0.50, y + s * 0.20, x + s * 0.60, y + s * 0.08, x + s * 0.74, y + s * 0.16);
+            p.curveTo(x + s * 0.96, y + s * 0.28, x + s * 0.88, y + s * 0.64, x + s * 0.50, y + s * 0.90);
+            p.closePath();
+            return p;
+        }
+        return new java.awt.geom.Ellipse2D.Double(x, y, s, s);
+    }
+
+    // ── Sheet Cost & Profit Calculator ───────────────────────────────
+    private void openCostCalculator() {
+        int totalStickers = Math.max(1, multiPages != null && !multiPages.isEmpty()
+                ? multiPages.stream().mapToInt(pg -> pg.placedCount).sum()
+                : loadedPhotos.stream().mapToInt(ph -> ph.copies).sum());
+        int totalPages = Math.max(1, multiPages != null ? multiPages.size() : 1);
+
+        JDialog dlg = new JDialog(this, "Sheet Cost & Profit Calculator", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 12));
+        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(18, 22, 16, 22));
+
+        JLabel hdr = new JLabel("Sheet Cost & Profit Calculator");
+        hdr.setFont(StudioTheme.FONT_TITLE);
+        hdr.setForeground(StudioTheme.TEXT_PRIMARY);
+
+        JComboBox<String> cmbCur = StudioTheme.createComboBox(new String[] { "$", "Rs ", "€", "£" }, "$");
+        JSpinner spnSheetCost = StudioTheme.createSpinner(2.50, 0.0, 10000.0, 0.25);
+        JSpinner spnSellPrice = StudioTheme.createSpinner(1.50, 0.0, 10000.0, 0.25);
+
+        StudioCard res = new StudioCard(5);
+        res.setLayout(new GridLayout(5, 2, 10, 6));
+        res.setBorder(new EmptyBorder(12, 14, 12, 14));
+        JLabel vCount = new JLabel();
+        JLabel vCostEach = new JLabel();
+        JLabel vTotalCost = new JLabel();
+        JLabel vRevenue = new JLabel();
+        JLabel vProfit = new JLabel();
+        for (JLabel vl : new JLabel[] { vCount, vCostEach, vTotalCost, vRevenue, vProfit }) {
+            vl.setFont(StudioTheme.FONT_BODY_BOLD);
+            vl.setForeground(StudioTheme.TEXT_PRIMARY);
+            vl.setHorizontalAlignment(SwingConstants.RIGHT);
+        }
+        vProfit.setForeground(StudioTheme.SUCCESS);
+        String[] keys = { "Total Stickers / Pages", "Total Sheet Cost", "Cost per Sticker", "Total Revenue", "Net Profit" };
+        JLabel[] vals = { vCount, vTotalCost, vCostEach, vRevenue, vProfit };
+        for (int i = 0; i < keys.length; i++) {
+            JLabel k = new JLabel(keys[i]);
+            k.setFont(StudioTheme.FONT_SMALL);
+            k.setForeground(StudioTheme.TEXT_SECONDARY);
+            res.add(k);
+            res.add(vals[i]);
+        }
+
+        Runnable calc = () -> {
+            String cur = (String) cmbCur.getSelectedItem();
+            double sc = ((Number) spnSheetCost.getValue()).doubleValue() * totalPages;
+            double sp = ((Number) spnSellPrice.getValue()).doubleValue();
+            double rev = sp * totalStickers;
+            double prof = rev - sc;
+            double pct = rev > 0 ? (prof / rev) * 100.0 : 0.0;
+            vCount.setText(totalStickers + " pcs / " + totalPages + " pg");
+            vTotalCost.setText(String.format(Locale.US, "%s%.2f", cur, sc));
+            vCostEach.setText(String.format(Locale.US, "%s%.3f", cur, sc / totalStickers));
+            vRevenue.setText(String.format(Locale.US, "%s%.2f", cur, rev));
+            vProfit.setText(String.format(Locale.US, "%s%.2f (%.0f%%)", cur, prof, pct));
+            vProfit.setForeground(prof >= 0 ? StudioTheme.SUCCESS : StudioTheme.DANGER);
+        };
+        calc.run();
+        cmbCur.addActionListener(e -> calc.run());
+        spnSheetCost.addChangeListener(e -> calc.run());
+        spnSellPrice.addChangeListener(e -> calc.run());
+
+        JPanel form = new JPanel();
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.setOpaque(false);
+        form.add(StudioTheme.formRow("Currency", cmbCur));
+        form.add(Box.createVerticalStrut(6));
+        form.add(StudioTheme.formRow("Cost per Sheet (vinyl + ink)", spnSheetCost));
+        form.add(Box.createVerticalStrut(6));
+        form.add(StudioTheme.formRow("Selling Price per Sticker", spnSellPrice));
+        form.add(Box.createVerticalStrut(12));
+        form.add(res);
+
+        JPanel bot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        bot.setOpaque(false);
+        StudioButton ok = new StudioButton("Close", null, ButtonVariant.SECONDARY);
+        ok.addActionListener(e -> dlg.dispose());
+        bot.add(ok);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(form, BorderLayout.CENTER);
+        dlg.add(bot, BorderLayout.SOUTH);
+        dlg.setSize(380, 355);
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
+    }
+
+    // ── BG Remover Studio (Before / After Preview + Effects) ─────────
+    private void openBgRemover() {
+        if (!requireProFeature("Background Remover"))
+            return;
+        if (loadedPhotos.isEmpty()) {
+            setStatus("Add a photo first before removing background", StudioTheme.CYAN);
+            return;
+        }
+        JDialog dlg = new JDialog(this, "Background Remover Studio", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 0));
+        dlg.setSize(860, 560);
+
+        // Header
+        JPanel hdr = new JPanel(new BorderLayout());
+        hdr.setBackground(StudioTheme.BG_SHELL);
+        hdr.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(12, 18, 12, 18)));
+        JLabel title = new JLabel("Background Remover Studio");
+        title.setFont(StudioTheme.FONT_TITLE);
+        title.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel sub = new JLabel("Remove solid backgrounds, feather edges, and add die-cut sticker effects");
+        sub.setFont(StudioTheme.FONT_SMALL);
+        sub.setForeground(StudioTheme.TEXT_SECONDARY);
+        JPanel ht = new JPanel(new GridLayout(2, 1, 0, 2));
+        ht.setOpaque(false);
+        ht.add(title);
+        ht.add(sub);
+        hdr.add(ht, BorderLayout.WEST);
+
+        String[] names = loadedPhotos.stream().map(p -> p.name).toArray(String[]::new);
+        JComboBox<String> cmbPhoto = StudioTheme.createComboBox(names, names[0]);
+        cmbPhoto.setPreferredSize(new Dimension(200, 28));
+        hdr.add(cmbPhoto, BorderLayout.EAST);
+
+        // Preview Area (Before / After)
+        BufferedImage[] previewAfter = { null };
+        JPanel previewPanel = new JPanel(new GridLayout(1, 2, 12, 0));
+        previewPanel.setBackground(StudioTheme.BG_CANVAS);
+        previewPanel.setBorder(new EmptyBorder(16, 16, 16, 16));
+
+        JPanel beforeBox = createPreviewBox("ORIGINAL",
+                () -> loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex())).img);
+        JPanel afterBox = createPreviewBox("RESULT PREVIEW", () -> previewAfter[0] != null ? previewAfter[0]
+                : loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex())).img);
+        previewPanel.add(beforeBox);
+        previewPanel.add(afterBox);
+
+        // Controls Sidebar
+        JPanel controls = new JPanel();
+        controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+        controls.setPreferredSize(new Dimension(276, 0));
+        controls.setBackground(StudioTheme.BG_PANEL);
+        controls.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(14, 16, 14, 16)));
+
+        JSlider slTol = StudioTheme.createSlider(5, 100, 32);
+        JSlider slFeather = StudioTheme.createSlider(0, 4, 1);
+        JSlider slOutline = StudioTheme.createSlider(0, 16, 0);
+        String[] colorNames = { "White", "Black", "Gold", "Cyan", "Pink", "Red" };
+        Color[] colorVals = { Color.WHITE, Color.BLACK, new Color(250, 204, 21), StudioTheme.CYAN,
+                new Color(244, 114, 182), new Color(239, 68, 68) };
+        JComboBox<String> cmbOutlineColor = StudioTheme.createComboBox(colorNames, "White");
+        cmbOutlineColor.setPreferredSize(new Dimension(110, 26));
+        StudioToggle chkAlpha = new StudioToggle("Clean stray edge pixels", true);
+        StudioToggle chkShadow = new StudioToggle("Add soft drop shadow", false);
+        StudioToggle chkAll = new StudioToggle("Apply to all photos", loadedPhotos.size() > 1);
+
+        controls.add(sliderRow("Color Tolerance", slTol, v -> v + ""));
+        controls.add(Box.createVerticalStrut(10));
+        controls.add(sliderRow("Edge Feather (px)", slFeather, v -> v + " px"));
+        controls.add(Box.createVerticalStrut(10));
+        controls.add(sliderRow("Sticker Border", slOutline, v -> v == 0 ? "Off" : v + " px"));
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(StudioTheme.formRow("Border Color", cmbOutlineColor));
+        controls.add(Box.createVerticalStrut(12));
+        controls.add(StudioTheme.hairline());
+        controls.add(Box.createVerticalStrut(10));
+        chkAlpha.setAlignmentX(Component.LEFT_ALIGNMENT);
+        chkShadow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        chkAll.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(chkAlpha);
+        controls.add(chkShadow);
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(chkAll);
+        controls.add(Box.createVerticalGlue());
+
+        AtomicInteger gen = new AtomicInteger(0);
+        Runnable refreshPreview = () -> {
+            int gId = gen.incrementAndGet();
+            int pIdx = Math.max(0, cmbPhoto.getSelectedIndex());
+            BufferedImage base = scaleForPreview(loadedPhotos.get(pIdx).img, 420);
+            int tol = slTol.getValue();
+            int feather = slFeather.getValue();
+            int outline = slOutline.getValue();
+            Color outCol = colorVals[Math.max(0, cmbOutlineColor.getSelectedIndex())];
+            boolean cleanA = chkAlpha.isSelected();
+            boolean sh = chkShadow.isSelected();
+            new SwingWorker<BufferedImage, Void>() {
+                @Override
+                protected BufferedImage doInBackground() {
+                    BufferedImage res = engine.removeBackground(base, tol);
+                    if (feather > 0)
+                        res = engine.featherAlphaEdges(res, feather);
+                    if (cleanA || outline > 0 || sh) {
+                        res = engine.applyEffects(res, 1.0, 0, 1.0, 1.0, 0, 0, cleanA, outline, outCol, sh, false);
+                    }
+                    return res;
+                }
+
+                @Override
+                protected void done() {
+                    if (gId != gen.get())
+                        return;
+                    try {
+                        previewAfter[0] = get();
+                        afterBox.repaint();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }.execute();
+        };
+
+        cmbPhoto.addActionListener(e -> {
+            beforeBox.repaint();
+            refreshPreview.run();
+        });
+        slTol.addChangeListener(e -> refreshPreview.run());
+        slFeather.addChangeListener(e -> refreshPreview.run());
+        slOutline.addChangeListener(e -> refreshPreview.run());
+        cmbOutlineColor.addActionListener(e -> refreshPreview.run());
+        chkAlpha.addActionListener(e -> refreshPreview.run());
+        chkShadow.addActionListener(e -> refreshPreview.run());
+
+        // Footer
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setBackground(StudioTheme.BG_SHELL);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(10, 16, 10, 16)));
+        StudioButton btnReset = new StudioButton("Reset", null, ButtonVariant.GHOST);
+        btnReset.addActionListener(e -> {
+            slTol.setValue(32);
+            slFeather.setValue(1);
+            slOutline.setValue(0);
+            chkAlpha.setSelected(true);
+            chkShadow.setSelected(false);
+            refreshPreview.run();
+        });
+        JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightBtns.setOpaque(false);
+        StudioButton btnCancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
+        btnCancel.addActionListener(e -> dlg.dispose());
+        StudioButton btnApply = new StudioButton("Apply Background Removal", IconKind.MAGIC, ButtonVariant.PRIMARY);
+        btnApply.addActionListener(e -> {
+            pushUndo();
+            int tol = slTol.getValue();
+            int feather = slFeather.getValue();
+            int outline = slOutline.getValue();
+            Color outCol = colorVals[Math.max(0, cmbOutlineColor.getSelectedIndex())];
+            boolean cleanA = chkAlpha.isSelected();
+            boolean sh = chkShadow.isSelected();
+            List<PhotoItem> targets = chkAll.isSelected()
+                    ? new ArrayList<>(loadedPhotos)
+                    : Collections.singletonList(loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex())));
+            for (PhotoItem it : targets) {
+                BufferedImage res = engine.removeBackground(it.img, tol);
+                if (feather > 0)
+                    res = engine.featherAlphaEdges(res, feather);
+                if (cleanA || outline > 0 || sh) {
+                    res = engine.applyEffects(res, 1.0, 0, 1.0, 1.0, 0, 0, cleanA, outline, outCol, sh, false);
+                }
+                it.img = res;
+            }
+            manualPlacements.clear();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Background removed from " + targets.size() + " photo(s)", StudioTheme.SUCCESS);
+            dlg.dispose();
+        });
+        rightBtns.add(btnCancel);
+        rightBtns.add(btnApply);
+        footer.add(btnReset, BorderLayout.WEST);
+        footer.add(rightBtns, BorderLayout.EAST);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(previewPanel, BorderLayout.CENTER);
+        dlg.add(controls, BorderLayout.EAST);
+        dlg.add(footer, BorderLayout.SOUTH);
+        dlg.setLocationRelativeTo(this);
+        refreshPreview.run();
+        dlg.setVisible(true);
+    }
+
+    // ── Enhancer & Effects Studio (Presets + Sliders + Live Preview) ─
+    private void openEnhancer() {
+        if (!requireProFeature("Image Enhancer"))
+            return;
+        if (loadedPhotos.isEmpty()) {
+            setStatus("Add a photo first before enhancing", StudioTheme.CYAN);
+            return;
+        }
+        JDialog dlg = new JDialog(this, "Enhancer & Effects Studio", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 0));
+        dlg.setSize(940, 620);
+
+        // Header
+        JPanel hdr = new JPanel(new BorderLayout());
+        hdr.setBackground(StudioTheme.BG_SHELL);
+        hdr.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(12, 18, 12, 18)));
+        JLabel title = new JLabel("Enhancer & Effects Studio");
+        title.setFont(StudioTheme.FONT_TITLE);
+        title.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel sub = new JLabel("Apply presets, upscale, sharpen, color grade, and add sticker FX");
+        sub.setFont(StudioTheme.FONT_SMALL);
+        sub.setForeground(StudioTheme.TEXT_SECONDARY);
+        JPanel ht = new JPanel(new GridLayout(2, 1, 0, 2));
+        ht.setOpaque(false);
+        ht.add(title);
+        ht.add(sub);
+        hdr.add(ht, BorderLayout.WEST);
+
+        String[] names = loadedPhotos.stream().map(p -> p.name).toArray(String[]::new);
+        JComboBox<String> cmbPhoto = StudioTheme.createComboBox(names, names[0]);
+        cmbPhoto.setPreferredSize(new Dimension(200, 28));
+        hdr.add(cmbPhoto, BorderLayout.EAST);
+
+        // Preview Area
+        BufferedImage[] previewAfter = { null };
+        JPanel previewWrap = new JPanel(new BorderLayout(0, 10));
+        previewWrap.setBackground(StudioTheme.BG_CANVAS);
+        previewWrap.setBorder(new EmptyBorder(14, 16, 14, 16));
+
+        JPanel beforeBox = createPreviewBox("ORIGINAL",
+                () -> loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex())).img);
+        JPanel afterBox = createPreviewBox("ENHANCED PREVIEW", () -> previewAfter[0] != null ? previewAfter[0]
+                : loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex())).img);
+        JPanel previewGrid = new JPanel(new GridLayout(1, 2, 12, 0));
+        previewGrid.setOpaque(false);
+        previewGrid.add(beforeBox);
+        previewGrid.add(afterBox);
+
+        // Preset Bar
+        JPanel presetBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        presetBar.setOpaque(false);
+        JLabel pLbl = new JLabel("PRESETS");
+        pLbl.setFont(StudioTheme.FONT_MICRO);
+        pLbl.setForeground(StudioTheme.TEXT_MUTED);
+        presetBar.add(pLbl);
+
+        previewWrap.add(presetBar, BorderLayout.NORTH);
+        previewWrap.add(previewGrid, BorderLayout.CENTER);
+
+        // Controls Sidebar
+        JPanel controls = new JPanel();
+        controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+        controls.setBackground(StudioTheme.BG_PANEL);
+        controls.setBorder(new EmptyBorder(12, 16, 12, 16));
+
+        JComboBox<String> cmbUpscale = StudioTheme
+                .createComboBox(new String[] { "1.0× (Original)", "1.5× HD", "2.0× Ultra" }, "2.0× Ultra");
+        cmbUpscale.setPreferredSize(new Dimension(126, 26));
+        JSlider slBright = StudioTheme.createSlider(-50, 50, 0);
+        JSlider slContrast = StudioTheme.createSlider(70, 180, 120);
+        JSlider slSat = StudioTheme.createSlider(0, 200, 110);
+        JSlider slSharp = StudioTheme.createSlider(0, 100, 50);
+        JSlider slWarm = StudioTheme.createSlider(-50, 50, 0);
+        JSlider slOutline = StudioTheme.createSlider(0, 16, 0);
+
+        StudioToggle chkAlpha = new StudioToggle("Alpha edge cleanup", true);
+        StudioToggle chkShadow = new StudioToggle("Soft drop shadow", false);
+        StudioToggle chkInvert = new StudioToggle("Invert colors (negative)", false);
+        StudioToggle chkAll = new StudioToggle("Apply to all photos", false);
+
+        controls.add(StudioTheme.formRow("Upscale", cmbUpscale));
+        controls.add(Box.createVerticalStrut(8));
+        controls.add(sliderRow("Brightness", slBright, v -> (v > 0 ? "+" : "") + v));
+        controls.add(Box.createVerticalStrut(7));
+        controls.add(sliderRow("Contrast", slContrast, v -> String.format(Locale.US, "%.2f×", v / 100.0)));
+        controls.add(Box.createVerticalStrut(7));
+        controls.add(sliderRow("Saturation", slSat, v -> v + "%"));
+        controls.add(Box.createVerticalStrut(7));
+        controls.add(sliderRow("Sharpness", slSharp, v -> v + "%"));
+        controls.add(Box.createVerticalStrut(7));
+        controls.add(sliderRow("Warmth", slWarm, v -> (v > 0 ? "+" : "") + v));
+        controls.add(Box.createVerticalStrut(7));
+        controls.add(sliderRow("White Sticker Border", slOutline, v -> v == 0 ? "Off" : v + " px"));
+        controls.add(Box.createVerticalStrut(10));
+        controls.add(StudioTheme.hairline());
+        controls.add(Box.createVerticalStrut(8));
+        chkAlpha.setAlignmentX(Component.LEFT_ALIGNMENT);
+        chkShadow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        chkInvert.setAlignmentX(Component.LEFT_ALIGNMENT);
+        chkAll.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(chkAlpha);
+        controls.add(chkShadow);
+        controls.add(chkInvert);
+        controls.add(Box.createVerticalStrut(4));
+        controls.add(chkAll);
+
+        JScrollPane ctrlScroll = new JScrollPane(controls);
+        StudioTheme.styleScrollPane(ctrlScroll);
+        ctrlScroll.setPreferredSize(new Dimension(288, 0));
+        ctrlScroll.setBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER));
+
+        AtomicInteger gen = new AtomicInteger(0);
+        Runnable refreshPreview = () -> {
+            int gId = gen.incrementAndGet();
+            int pIdx = Math.max(0, cmbPhoto.getSelectedIndex());
+            BufferedImage base = scaleForPreview(loadedPhotos.get(pIdx).img, 420);
+            int br = slBright.getValue();
+            double ct = slContrast.getValue() / 100.0;
+            double sat = slSat.getValue() / 100.0;
+            int sh = slSharp.getValue();
+            int wm = slWarm.getValue();
+            int outPx = slOutline.getValue();
+            boolean ca = chkAlpha.isSelected();
+            boolean ds = chkShadow.isSelected();
+            boolean inv = chkInvert.isSelected();
+            new SwingWorker<BufferedImage, Void>() {
+                @Override
+                protected BufferedImage doInBackground() {
+                    return engine.applyEffects(base, 1.0, br, ct, sat, sh, wm, ca, outPx, ds, inv);
+                }
+
+                @Override
+                protected void done() {
+                    if (gId != gen.get())
+                        return;
+                    try {
+                        previewAfter[0] = get();
+                        afterBox.repaint();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }.execute();
+        };
+
+        // Wire Preset Buttons
+        String[][] presets = {
+                { "Auto HD", "0", "120", "110", "55", "0", "0", "1", "0" },
+                { "Vivid Pop", "8", "128", "155", "45", "6", "0", "1", "0" },
+                { "Crisp Lineart", "4", "145", "100", "85", "0", "0", "1", "0" },
+                { "Sticker Glow", "6", "120", "130", "45", "0", "8", "1", "1" },
+                { "B&W Classic", "0", "132", "0", "50", "0", "0", "1", "0" },
+                { "Vintage Warm", "4", "112", "82", "20", "24", "0", "1", "0" }
+        };
+        for (String[] pr : presets) {
+            StudioButton pb = new StudioButton(pr[0], null, ButtonVariant.SECONDARY);
+            pb.setFont(StudioTheme.FONT_SMALL_BOLD);
+            pb.setMargin(new Insets(0, 8, 0, 8));
+            pb.setPreferredSize(new Dimension(pb.getPreferredSize().width, 26));
+            pb.addActionListener(e -> {
+                slBright.setValue(Integer.parseInt(pr[1]));
+                slContrast.setValue(Integer.parseInt(pr[2]));
+                slSat.setValue(Integer.parseInt(pr[3]));
+                slSharp.setValue(Integer.parseInt(pr[4]));
+                slWarm.setValue(Integer.parseInt(pr[5]));
+                slOutline.setValue(Integer.parseInt(pr[6]));
+                chkAlpha.setSelected("1".equals(pr[7]));
+                chkShadow.setSelected("1".equals(pr[8]));
+                chkInvert.setSelected(false);
+                refreshPreview.run();
+            });
+            presetBar.add(pb);
+        }
+
+        cmbPhoto.addActionListener(e -> {
+            beforeBox.repaint();
+            refreshPreview.run();
+        });
+        slBright.addChangeListener(e -> refreshPreview.run());
+        slContrast.addChangeListener(e -> refreshPreview.run());
+        slSat.addChangeListener(e -> refreshPreview.run());
+        slSharp.addChangeListener(e -> refreshPreview.run());
+        slWarm.addChangeListener(e -> refreshPreview.run());
+        slOutline.addChangeListener(e -> refreshPreview.run());
+        chkAlpha.addActionListener(e -> refreshPreview.run());
+        chkShadow.addActionListener(e -> refreshPreview.run());
+        chkInvert.addActionListener(e -> refreshPreview.run());
+
+        // Footer
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setBackground(StudioTheme.BG_SHELL);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(10, 16, 10, 16)));
+        StudioButton btnReset = new StudioButton("Reset", null, ButtonVariant.GHOST);
+        btnReset.addActionListener(e -> {
+            slBright.setValue(0);
+            slContrast.setValue(100);
+            slSat.setValue(100);
+            slSharp.setValue(0);
+            slWarm.setValue(0);
+            slOutline.setValue(0);
+            chkAlpha.setSelected(false);
+            chkShadow.setSelected(false);
+            chkInvert.setSelected(false);
+            cmbUpscale.setSelectedIndex(0);
+            refreshPreview.run();
+        });
+        JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightBtns.setOpaque(false);
+        StudioButton btnCancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
+        btnCancel.addActionListener(e -> dlg.dispose());
+        StudioButton btnApply = new StudioButton("Apply Effects", IconKind.SPARKLE, ButtonVariant.PRIMARY);
+        btnApply.addActionListener(e -> {
+            pushUndo();
+            String upStr = (String) cmbUpscale.getSelectedItem();
+            double up = upStr != null && upStr.startsWith("2.0") ? 2.0
+                    : (upStr != null && upStr.startsWith("1.5") ? 1.5 : 1.0);
+            int br = slBright.getValue();
+            double ct = slContrast.getValue() / 100.0;
+            double sat = slSat.getValue() / 100.0;
+            int sh = slSharp.getValue();
+            int wm = slWarm.getValue();
+            int outPx = slOutline.getValue();
+            boolean ca = chkAlpha.isSelected();
+            boolean ds = chkShadow.isSelected();
+            boolean inv = chkInvert.isSelected();
+            List<PhotoItem> targets = chkAll.isSelected()
+                    ? new ArrayList<>(loadedPhotos)
+                    : Collections.singletonList(loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex())));
+            for (PhotoItem it : targets) {
+                it.img = engine.applyEffects(it.img, up, br, ct, sat, sh, wm, ca, outPx, ds, inv);
+            }
+            manualPlacements.clear();
+            renderPhotosList();
+            runProcessing();
+            setStatus("Applied effects to " + targets.size() + " photo(s)", StudioTheme.SUCCESS);
+            dlg.dispose();
+        });
+        rightBtns.add(btnCancel);
+        rightBtns.add(btnApply);
+        footer.add(btnReset, BorderLayout.WEST);
+        footer.add(rightBtns, BorderLayout.EAST);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(previewWrap, BorderLayout.CENTER);
+        dlg.add(ctrlScroll, BorderLayout.EAST);
+        dlg.add(footer, BorderLayout.SOUTH);
+        dlg.setLocationRelativeTo(this);
+        refreshPreview.run();
+        dlg.setVisible(true);
+    }
+
+    private JPanel sliderRow(String label, JSlider slider, java.util.function.IntFunction<String> fmt) {
+        JPanel p = new JPanel(new BorderLayout(0, 3));
+        p.setOpaque(false);
+        p.setAlignmentX(Component.LEFT_ALIGNMENT);
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        JPanel top = new JPanel(new BorderLayout());
+        top.setOpaque(false);
+        JLabel l = new JLabel(label);
+        l.setFont(StudioTheme.FONT_SMALL);
+        l.setForeground(StudioTheme.TEXT_SECONDARY);
+        JLabel val = new JLabel(fmt.apply(slider.getValue()));
+        val.setFont(StudioTheme.FONT_SMALL_BOLD);
+        val.setForeground(StudioTheme.CYAN);
+        slider.addChangeListener(e -> val.setText(fmt.apply(slider.getValue())));
+        top.add(l, BorderLayout.WEST);
+        top.add(val, BorderLayout.EAST);
+        p.add(top, BorderLayout.NORTH);
+        p.add(slider, BorderLayout.CENTER);
+        return p;
+    }
+
+    private BufferedImage scaleForPreview(BufferedImage src, int maxDim) {
+        int w = src.getWidth(), h = src.getHeight();
+        if (Math.max(w, h) <= maxDim)
+            return src;
+        double s = (double) maxDim / Math.max(w, h);
+        int nw = Math.max(1, (int) Math.round(w * s));
+        int nh = Math.max(1, (int) Math.round(h * s));
+        BufferedImage out = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = out.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(src, 0, 0, nw, nh, null);
+        g.dispose();
+        return out;
+    }
+
+    private JPanel createPreviewBox(String label, java.util.function.Supplier<BufferedImage> imgSupplier) {
+        StudioCard box = new StudioCard(10);
+        box.setCardColors(StudioTheme.BG_INPUT, StudioTheme.BORDER);
+        box.setLayout(new BorderLayout());
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(StudioTheme.FONT_MICRO);
+        lbl.setForeground(StudioTheme.TEXT_MUTED);
+        lbl.setBorder(new EmptyBorder(8, 12, 4, 12));
+        JPanel canvas = new JPanel() {
+            {
+                setOpaque(false);
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                Graphics2D g2 = (Graphics2D) g.create();
+                StudioTheme.enableAA(g2);
+                int w = getWidth(), h = getHeight();
+                int pad = 10;
+                RoundRectangle2D clip = new RoundRectangle2D.Float(pad, pad, w - pad * 2, h - pad * 2, 8, 8);
+                g2.setClip(clip);
+                int cs = 10;
+                for (int y = pad; y < h - pad; y += cs) {
+                    for (int x = pad; x < w - pad; x += cs) {
+                        g2.setColor((((x - pad) / cs + (y - pad) / cs) % 2 == 0)
+                                ? new Color(54, 54, 54)
+                                : new Color(38, 38, 38));
+                        g2.fillRect(x, y, cs, cs);
+                    }
+                }
+                BufferedImage img = imgSupplier.get();
+                if (img != null) {
+                    double s = Math.min((double) (w - pad * 2 - 20) / img.getWidth(),
+                            (double) (h - pad * 2 - 20) / img.getHeight());
+                    int dw = Math.max(1, (int) Math.round(img.getWidth() * s));
+                    int dh = Math.max(1, (int) Math.round(img.getHeight() * s));
+                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g2.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+                }
+                g2.dispose();
+            }
+        };
+        box.add(lbl, BorderLayout.NORTH);
+        box.add(canvas, BorderLayout.CENTER);
+        return box;
     }
 
     private void openOutputFolder() {
-        try { Desktop.getDesktop().open(outputDir); } catch (Exception ignored) {}
+        try {
+            Desktop.getDesktop().open(outputDir);
+        } catch (Exception ignored) {
+        }
     }
 
     private void updatePageNav() {
@@ -771,8 +3369,10 @@ public class StickerStudioApp extends JFrame {
     }
 
     public void showPage(int idx) {
-        if (multiPages == null || idx < 0 || idx >= multiPages.size()) return;
+        if (multiPages == null || idx < 0 || idx >= multiPages.size())
+            return;
         currentPageIdx = idx;
+        selectedStickerIdx = -1;
         StickerEngine.SheetPage p = multiPages.get(idx);
         sheetImg = p.sheetImg;
         sheetPolys = p.sheetPolys;
@@ -780,129 +3380,604 @@ public class StickerStudioApp extends JFrame {
         pageH = p.heightPx;
         previewImg = engine.renderPreview(sheetImg, sheetPolys);
         updatePageNav();
+        updateUsageBadge();
         canvasPanel.repaint();
     }
 
     private void refreshLicenseUI() {
-        if (licenseManager.isLicensed()) {
-            setTitle("Sticker Studio Pro v" + APP_VERSION + " — [PRO: " + licenseManager.getLicensedTo() + "]");
-            btnLicense.setText("🔑 Pro");
-            btnLicense.setBackground(new Color(16, 185, 129));
+        boolean pro = licenseManager.isLicensed();
+        if (pro) {
+            setTitle("Sticker Studio Pro v" + APP_VERSION + " — PRO (" + licenseManager.getLicensedTo() + ")");
+            btnLicense.setText("Pro");
+            btnLicense.setVariant(ButtonVariant.SUCCESS);
         } else {
-            setTitle("Sticker Studio Pro v" + APP_VERSION + " — [TRIAL]");
-            btnLicense.setText("🔑 Activate Pro");
-            btnLicense.setBackground(new Color(245, 158, 11));
+            setTitle("Sticker Studio Pro v" + APP_VERSION + " — Trial");
+            btnLicense.setText("License");
+            btnLicense.setVariant(ButtonVariant.SECONDARY);
+        }
+        for (StudioBadge b : proBadges) {
+            b.setVisible(!pro);
         }
     }
 
     private void openLicenseDialog() {
+        JDialog dlg = new JDialog(this, licenseManager.isLicensed() ? "Pro License" : "Activate Pro License", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 14));
+        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(20, 22, 18, 22));
+
         if (licenseManager.isLicensed()) {
-            int choice = JOptionPane.showConfirmDialog(this,
-                    "Licensed to: " + licenseManager.getLicensedTo() + "\nKey: " + licenseManager.getLicenseKey() + "\n\nDeactivate this license?",
-                    "Pro License Active", JOptionPane.YES_NO_OPTION);
-            if (choice == JOptionPane.YES_OPTION) {
+            JLabel hdr = new JLabel("Pro License Active");
+            hdr.setFont(StudioTheme.FONT_TITLE);
+            hdr.setForeground(StudioTheme.SUCCESS);
+            JLabel info = new JLabel(
+                    "<html>Licensed to: <b>" + SecurityGuard.escapeHtml(licenseManager.getLicensedTo()) +
+                            "</b><br/>Key: " + SecurityGuard.escapeHtml(licenseManager.getLicenseKey()) + "</html>");
+            info.setFont(StudioTheme.FONT_BODY);
+            info.setForeground(StudioTheme.TEXT_SECONDARY);
+            dlg.add(hdr, BorderLayout.NORTH);
+            dlg.add(info, BorderLayout.CENTER);
+
+            JPanel bot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+            bot.setOpaque(false);
+            StudioButton deact = new StudioButton("Deactivate", null, ButtonVariant.DANGER);
+            deact.addActionListener(e -> {
                 licenseManager.deactivate();
                 refreshLicenseUI();
-            }
-            return;
+                dlg.dispose();
+            });
+            StudioButton close = new StudioButton("Done", null, ButtonVariant.SECONDARY);
+            close.addActionListener(e -> dlg.dispose());
+            bot.add(deact);
+            bot.add(close);
+            dlg.add(bot, BorderLayout.SOUTH);
+        } else {
+            JPanel head = new JPanel(new GridLayout(2, 1, 0, 3));
+            head.setOpaque(false);
+            JLabel hdr = new JLabel("Activate Sticker Studio Pro");
+            hdr.setFont(StudioTheme.FONT_TITLE);
+            hdr.setForeground(StudioTheme.TEXT_PRIMARY);
+            JLabel sub = new JLabel("Enter your license key to unlock vector, PDF, DXF, ZIP & AI tools.");
+            sub.setFont(StudioTheme.FONT_SMALL);
+            sub.setForeground(StudioTheme.TEXT_SECONDARY);
+            head.add(hdr);
+            head.add(sub);
+
+            JTextField tf = new JTextField(28);
+            tf.setBackground(StudioTheme.BG_INPUT);
+            tf.setForeground(StudioTheme.TEXT_PRIMARY);
+            tf.setCaretColor(StudioTheme.CYAN);
+            tf.setFont(StudioTheme.FONT_BODY_BOLD);
+            tf.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1, true),
+                    new EmptyBorder(8, 10, 8, 10)));
+
+            JLabel err = new JLabel(" ");
+            err.setFont(StudioTheme.FONT_SMALL);
+            err.setForeground(StudioTheme.DANGER);
+
+            JPanel body = new JPanel();
+            body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
+            body.setOpaque(false);
+
+            // Machine ID row with Copy button
+            String myMid = LicenseManager.getMachineId();
+            StudioCard midCard = new StudioCard(8);
+            midCard.setCardColors(StudioTheme.BG_INPUT, StudioTheme.BORDER);
+            midCard.setLayout(new BorderLayout(8, 0));
+            midCard.setBorder(new EmptyBorder(8, 12, 8, 8));
+            midCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JLabel midLbl = new JLabel("Your Machine ID:  " + myMid);
+            midLbl.setFont(StudioTheme.FONT_BODY_BOLD);
+            midLbl.setForeground(StudioTheme.CYAN);
+            StudioButton copyBtn = new StudioButton("Copy ID", IconKind.COPY, ButtonVariant.SECONDARY);
+            copyBtn.setFont(StudioTheme.FONT_SMALL_BOLD);
+            copyBtn.setPreferredSize(new Dimension(92, 26));
+            copyBtn.addActionListener(e -> {
+                java.awt.datatransfer.StringSelection sel = new java.awt.datatransfer.StringSelection(myMid);
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, sel);
+                copyBtn.setText("Copied!");
+            });
+            midCard.add(midLbl, BorderLayout.CENTER);
+            midCard.add(copyBtn, BorderLayout.EAST);
+
+            JLabel lbl = new JLabel("Format: SSP-CUST-MACHINEID-XXXX-XXXX-XXXX");
+            lbl.setFont(StudioTheme.FONT_SMALL);
+            lbl.setForeground(StudioTheme.TEXT_MUTED);
+            lbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+            tf.setAlignmentX(Component.LEFT_ALIGNMENT);
+            err.setAlignmentX(Component.LEFT_ALIGNMENT);
+            body.add(midCard);
+            body.add(Box.createVerticalStrut(12));
+            body.add(lbl);
+            body.add(Box.createVerticalStrut(6));
+            body.add(tf);
+            body.add(Box.createVerticalStrut(4));
+            body.add(err);
+
+            JPanel bot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+            bot.setOpaque(false);
+            StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.GHOST);
+            cancel.addActionListener(e -> dlg.dispose());
+            StudioButton activate = new StudioButton("Activate", IconKind.KEY, ButtonVariant.PRIMARY);
+            activate.addActionListener(e -> {
+                String key = tf.getText();
+                if (licenseManager.activate(key)) {
+                    refreshLicenseUI();
+                    setStatus("Pro License activated for " + licenseManager.getLicensedTo(), StudioTheme.SUCCESS);
+                    dlg.dispose();
+                } else {
+                    String msg = licenseManager.getLastError();
+                    err.setText(msg.isBlank() ? "Invalid license key. Please check and try again." : msg);
+                }
+            });
+            bot.add(cancel);
+            bot.add(activate);
+
+            dlg.add(head, BorderLayout.NORTH);
+            dlg.add(body, BorderLayout.CENTER);
+            dlg.add(bot, BorderLayout.SOUTH);
         }
-        String key = JOptionPane.showInputDialog(this,
-                "Enter your Sticker Studio Pro License Key (SSP-XXXX-XXXX-XXXX-XXXX):",
-                "Activate Pro License", JOptionPane.PLAIN_MESSAGE);
-        if (key != null && !key.isBlank()) {
-            if (licenseManager.activate(key)) {
-                refreshLicenseUI();
-                JOptionPane.showMessageDialog(this, "Pro License activated for " + licenseManager.getLicensedTo() + "!");
-            } else {
-                JOptionPane.showMessageDialog(this, "Invalid license key. Please check your key and try again.", "Activation Failed", JOptionPane.ERROR_MESSAGE);
-            }
-        }
+        dlg.pack();
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
     }
 
     private void openAboutDialog() {
-        JOptionPane.showMessageDialog(this,
-                "Sticker Studio Pro v" + APP_VERSION + "\n" +
-                "Die-Cut Contour & Plotter Sheet Engine\n\n" +
-                "Shortcuts:\n" +
-                "  Ctrl+O  Open Photos\n" +
-                "  Ctrl+S  Save Preview PNG\n" +
-                "  Ctrl+E  Export All (ZIP)\n" +
-                "  Ctrl+0  Zoom Fit\n\n" +
-                "License: " + (licenseManager.isLicensed() ? "PRO (" + licenseManager.getLicensedTo() + ")" : "Trial Mode"),
-                "About Sticker Studio Pro", JOptionPane.INFORMATION_MESSAGE);
+        JDialog dlg = new JDialog(this, "About Sticker Studio Pro", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 14));
+        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(20, 24, 18, 24));
+
+        JPanel head = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        head.setOpaque(false);
+        head.add(buildBrandIcon(40));
+        JPanel ht = new JPanel(new GridLayout(2, 1, 0, 2));
+        ht.setOpaque(false);
+        JLabel t = new JLabel("Sticker Studio Pro v" + APP_VERSION);
+        t.setFont(StudioTheme.FONT_TITLE);
+        t.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel s = new JLabel("Die-Cut Contour & Plotter Sheet Engine");
+        s.setFont(StudioTheme.FONT_SMALL);
+        s.setForeground(StudioTheme.CYAN);
+        ht.add(t);
+        ht.add(s);
+        head.add(ht);
+
+        StudioCard shortcuts = new StudioCard(8);
+        shortcuts.setLayout(new GridLayout(8, 2, 12, 6));
+        shortcuts.setBorder(new EmptyBorder(12, 14, 12, 14));
+        String[][] rows = {
+                { "Ctrl + O", "Open Photos" },
+                { "Ctrl + S / Shift+S", "Save / Choose Format" },
+                { "Ctrl + P", "Print Sheet Directly" },
+                { "Ctrl + Shift + A", "Toggle Auto-Save" },
+                { "Ctrl + Z / Y", "Undo / Redo" },
+                { "Ctrl + D / Del", "Duplicate / Remove" },
+                { "R / F / V", "Rotate / Flip H / Flip V" },
+                { "Security", "AES-256-GCM · " + SecurityGuard.currentBuildFingerprint() }
+        };
+        for (String[] r : rows) {
+            JLabel k = new JLabel(r[0]);
+            k.setFont(StudioTheme.FONT_SMALL_BOLD);
+            k.setForeground(StudioTheme.TEXT_PRIMARY);
+            JLabel v = new JLabel(r[1]);
+            v.setFont(StudioTheme.FONT_SMALL);
+            v.setForeground(StudioTheme.TEXT_SECONDARY);
+            shortcuts.add(k);
+            shortcuts.add(v);
+        }
+
+        JPanel bot = new JPanel(new BorderLayout());
+        bot.setOpaque(false);
+        JLabel lic = new JLabel("License: "
+                + (licenseManager.isLicensed() ? "PRO (" + licenseManager.getLicensedTo() + ")" : "Trial Mode"));
+        lic.setFont(StudioTheme.FONT_SMALL);
+        lic.setForeground(licenseManager.isLicensed() ? StudioTheme.SUCCESS : StudioTheme.TEXT_MUTED);
+        StudioButton ok = new StudioButton("Close", null, ButtonVariant.SECONDARY);
+        ok.addActionListener(e -> dlg.dispose());
+        bot.add(lic, BorderLayout.WEST);
+        bot.add(ok, BorderLayout.EAST);
+
+        dlg.add(head, BorderLayout.NORTH);
+        dlg.add(shortcuts, BorderLayout.CENTER);
+        dlg.add(bot, BorderLayout.SOUTH);
+        dlg.pack();
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
     }
 
+    // ── Export Routines ──────────────────────────────────────────────
     private File chooseSave(String defName, String extDesc, String ext) {
-        if (sheetImg == null) { JOptionPane.showMessageDialog(this, "Load and process a photo first."); return null; }
-        if (chkFillSpace.isSelected() && chkSheetMode.isSelected() && !lastTemplates.isEmpty() && multiPages != null && !multiPages.isEmpty()) {
-            String preset = (String) cmbPreset.getSelectedItem();
-            double[] custom = "Custom".equals(preset)
-                    ? new double[]{((Number) spnCustomW.getValue()).doubleValue(), ((Number) spnCustomH.getValue()).doubleValue()}
-                    : null;
-            for (int i = 0; i < multiPages.size(); i++) {
-                multiPages.set(i, engine.fillRemainingSpace(
-                        multiPages.get(i), lastTemplates, preset, custom,
-                        ((Number) spnSpacing.getValue()).doubleValue(),
-                        ((Number) spnMargin.getValue()).doubleValue(),
-                        chkRegMarks.isSelected(), chkAutoRotate.isSelected()));
-            }
-            StickerEngine.SheetPage cur = multiPages.get(currentPageIdx);
-            sheetImg = cur.sheetImg;
-            sheetPolys = cur.sheetPolys;
-            previewImg = engine.renderPreview(sheetImg, sheetPolys);
-            canvasPanel.repaint();
+        if (sheetImg == null) {
+            setStatus("Load and process a photo before exporting", StudioTheme.CYAN);
+            return null;
         }
-        if (!licenseManager.isLicensed() && !"png".equalsIgnoreCase(ext)) {
+        if (chkFillSpace.isSelected() && chkSheetMode.isSelected()
+                && !"Manual (Drag)".equals(placementMode)
+                && !lastTemplates.isEmpty() && multiPages != null && !multiPages.isEmpty()) {
+            try {
+                String preset = (String) cmbPreset.getSelectedItem();
+                double[] custom = "Custom".equals(preset)
+                        ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                                ((Number) spnCustomH.getValue()).doubleValue() }
+                        : null;
+                for (int i = 0; i < multiPages.size(); i++) {
+                    multiPages.set(i, engine.fillRemainingSpace(
+                            multiPages.get(i), lastTemplates, preset, custom,
+                            ((Number) spnSpacing.getValue()).doubleValue(),
+                            ((Number) spnMargin.getValue()).doubleValue(),
+                            chkRegMarks.isSelected(), chkAutoRotate.isSelected()));
+                }
+                int idx = Math.max(0, Math.min(currentPageIdx, multiPages.size() - 1));
+                StickerEngine.SheetPage cur = multiPages.get(idx);
+                sheetImg = cur.sheetImg;
+                sheetPolys = cur.sheetPolys;
+                previewImg = engine.renderPreview(sheetImg, sheetPolys);
+                canvasPanel.repaint();
+            } catch (Exception ignored) {
+            }
+        }
+        if (!licenseManager.isLicensed() && !"png".equalsIgnoreCase(ext)
+                && !"jpg".equalsIgnoreCase(ext) && !"bmp".equalsIgnoreCase(ext)) {
             int opt = JOptionPane.showConfirmDialog(this,
                     "Commercial vector/PDF exports (DXF, SVG, PDF, ZIP) require a Pro License.\n" +
-                    "Trial mode allows Preview PNG export.\n\nActivate a Pro License key now?",
+                            "Trial mode allows Preview PNG export.\n\nActivate a Pro License key now?",
                     "Pro License Required", JOptionPane.YES_NO_OPTION);
-            if (opt == JOptionPane.YES_OPTION) openLicenseDialog();
-            if (!licenseManager.isLicensed()) return null;
+            if (opt == JOptionPane.YES_OPTION)
+                openLicenseDialog();
+            if (!licenseManager.isLicensed())
+                return null;
         }
-        JFileChooser fc = new JFileChooser(outputDir);
-        fc.setSelectedFile(new File(outputDir, defName));
-        fc.setFileFilter(new FileNameExtensionFilter(extDesc, ext));
-        return fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION ? fc.getSelectedFile() : null;
+        String baseDef = defName.toLowerCase(Locale.US).endsWith("." + ext.toLowerCase(Locale.US))
+                ? defName.substring(0, defName.length() - ext.length() - 1)
+                : defName;
+        return promptSaveFile(outputDir, baseDef, extDesc, ext);
+    }
+
+    /**
+     * Dark modal prompting the user for a custom file name (and optional folder) before saving.
+     */
+    private File promptSaveFile(File defaultDir, String defaultBaseName, String extDesc, String ext) {
+        final File[] chosen = { null };
+        final File[] targetDir = { defaultDir != null ? defaultDir : outputDir };
+
+        JDialog dlg = new JDialog(this, "Save " + extDesc, true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 12));
+        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(18, 22, 16, 22));
+
+        JLabel hdr = new JLabel("Save " + extDesc);
+        hdr.setFont(StudioTheme.FONT_TITLE);
+        hdr.setForeground(StudioTheme.TEXT_PRIMARY);
+
+        JPanel body = new JPanel();
+        body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
+        body.setOpaque(false);
+
+        JLabel lblName = new JLabel("File name:");
+        lblName.setFont(StudioTheme.FONT_SMALL_BOLD);
+        lblName.setForeground(StudioTheme.TEXT_SECONDARY);
+        lblName.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel nameRow = new JPanel(new BorderLayout(6, 0));
+        nameRow.setOpaque(false);
+        nameRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JTextField tfName = new JTextField(defaultBaseName, 24);
+        tfName.setBackground(StudioTheme.BG_INPUT);
+        tfName.setForeground(StudioTheme.TEXT_PRIMARY);
+        tfName.setCaretColor(StudioTheme.ACCENT_HOVER);
+        tfName.setFont(StudioTheme.FONT_BODY_BOLD);
+        tfName.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1, false),
+                new EmptyBorder(7, 10, 7, 10)));
+        tfName.selectAll();
+        StudioBadge extBadge = new StudioBadge("." + ext.toLowerCase(Locale.US),
+                StudioTheme.BG_CARD, StudioTheme.TEXT_SECONDARY, StudioTheme.BORDER_STRONG);
+        extBadge.setFont(StudioTheme.FONT_BODY_BOLD);
+        extBadge.setPreferredSize(new Dimension(56, 32));
+        nameRow.add(tfName, BorderLayout.CENTER);
+        nameRow.add(extBadge, BorderLayout.EAST);
+
+        JPanel folderRow = new JPanel(new BorderLayout(6, 0));
+        folderRow.setOpaque(false);
+        folderRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel lblDir = new JLabel("Folder: " + targetDir[0].getAbsolutePath());
+        lblDir.setFont(StudioTheme.FONT_SMALL);
+        lblDir.setForeground(StudioTheme.TEXT_MUTED);
+        StudioButton btnBrowse = new StudioButton("Change…", IconKind.FOLDER, ButtonVariant.SECONDARY);
+        btnBrowse.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnBrowse.setPreferredSize(new Dimension(96, 26));
+        btnBrowse.addActionListener(e -> {
+            JFileChooser fc = new JFileChooser(targetDir[0]);
+            fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            if (fc.showOpenDialog(dlg) == JFileChooser.APPROVE_OPTION && fc.getSelectedFile() != null) {
+                targetDir[0] = fc.getSelectedFile();
+                lblDir.setText("Folder: " + targetDir[0].getAbsolutePath());
+            }
+        });
+        folderRow.add(lblDir, BorderLayout.CENTER);
+        folderRow.add(btnBrowse, BorderLayout.EAST);
+
+        body.add(lblName);
+        body.add(Box.createVerticalStrut(6));
+        body.add(nameRow);
+        body.add(Box.createVerticalStrut(10));
+        body.add(folderRow);
+
+        Runnable confirm = () -> {
+            String raw = tfName.getText() == null ? "" : tfName.getText().trim();
+            if (raw.isEmpty()) raw = defaultBaseName;
+            if (!raw.toLowerCase(Locale.US).endsWith("." + ext.toLowerCase(Locale.US))) {
+                raw = raw + "." + ext.toLowerCase(Locale.US);
+            }
+            try {
+                targetDir[0].mkdirs();
+                chosen[0] = SecurityGuard.resolveSafeChild(targetDir[0], raw);
+                dlg.dispose();
+            } catch (Exception ex) {
+                setStatus("Invalid file name", StudioTheme.DANGER);
+            }
+        };
+        tfName.addActionListener(e -> confirm.run());
+
+        JPanel bot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        bot.setOpaque(false);
+        StudioButton btnCancel = new StudioButton("Cancel", null, ButtonVariant.GHOST);
+        btnCancel.addActionListener(e -> dlg.dispose());
+        StudioButton btnSaveOk = new StudioButton("Save", IconKind.SAVE, ButtonVariant.PRIMARY);
+        btnSaveOk.addActionListener(e -> confirm.run());
+        bot.add(btnCancel);
+        bot.add(btnSaveOk);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(body, BorderLayout.CENTER);
+        dlg.add(bot, BorderLayout.SOUTH);
+        dlg.pack();
+        dlg.setLocationRelativeTo(this);
+        dlg.getRootPane().registerKeyboardAction(e -> dlg.dispose(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dlg.setVisible(true);
+        return chosen[0];
     }
 
     private void exportDxf() {
         File f = chooseSave("sticker_cutlines.dxf", "AutoCAD DXF", "dxf");
-        if (f == null) return;
-        try { engine.exportDxf(sheetPolys, pageH, f); JOptionPane.showMessageDialog(this, "Saved: " + f.getName()); }
-        catch (Exception e) { JOptionPane.showMessageDialog(this, "Export failed: " + e.getMessage()); }
+        if (f == null)
+            return;
+        try {
+            engine.exportDxf(sheetPolys, pageH, f);
+            setStatus("Saved DXF: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception e) {
+            setStatus("DXF export failed: " + e.getMessage(), StudioTheme.DANGER);
+        }
     }
 
     private void exportSvg() {
         File f = chooseSave("sticker_cutlines.svg", "SVG Vector", "svg");
-        if (f == null) return;
-        try { engine.exportSvg(pageW, pageH, sheetPolys, f, sheetImg); JOptionPane.showMessageDialog(this, "Saved: " + f.getName()); }
-        catch (Exception e) { JOptionPane.showMessageDialog(this, "Export failed: " + e.getMessage()); }
+        if (f == null)
+            return;
+        try {
+            engine.exportSvg(pageW, pageH, sheetPolys, f, sheetImg);
+            setStatus("Saved SVG: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception e) {
+            setStatus("SVG export failed: " + e.getMessage(), StudioTheme.DANGER);
+        }
     }
 
     private void exportPdf(String key, String defName) {
         File f = chooseSave(defName, "PDF File", "pdf");
-        if (f == null) return;
+        if (f == null)
+            return;
+        java.nio.file.Path tmpDir = null;
         try {
-            Map<String, File> res = engine.exportMultipagePdfPackage(multiPages, outputDir, "export_tmp");
+            tmpDir = Files.createTempDirectory("ssp_pdf_");
+            Map<String, File> res = engine.exportMultipagePdfPackage(multiPages, tmpDir.toFile(), "export_tmp");
             Files.move(res.get(key).toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            JOptionPane.showMessageDialog(this, "Saved: " + f.getName());
-        } catch (Exception e) { JOptionPane.showMessageDialog(this, "Export failed: " + e.getMessage()); }
+            setStatus("Saved PDF: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception e) {
+            setStatus("PDF export failed: " + e.getMessage(), StudioTheme.DANGER);
+        } finally {
+            SecurityGuard.deleteTempTree(tmpDir);
+        }
     }
 
     private void exportPng() {
-        File f = chooseSave("sticker_preview.png", "PNG Image", "png");
-        if (f == null) return;
-        try { engine.exportPngPreview(previewImg, f); JOptionPane.showMessageDialog(this, "Saved: " + f.getName()); }
-        catch (Exception e) { JOptionPane.showMessageDialog(this, "Export failed: " + e.getMessage()); }
+        exportRaster("png", "PNG Image");
+    }
+
+    /**
+     * Sends the current artwork sheet directly to a system printer via Java Print
+     * API.
+     */
+    private void printCurrentSheet() {
+        if (sheetImg == null || multiPages == null || multiPages.isEmpty()) {
+            setStatus("Add and process photos before printing", StudioTheme.WARNING);
+            return;
+        }
+        java.awt.print.PrinterJob job = java.awt.print.PrinterJob.getPrinterJob();
+        job.setJobName("Sticker Studio Pro Sheet");
+        job.setPrintable((graphics, pageFormat, pageIndex) -> {
+            if (pageIndex >= multiPages.size())
+                return java.awt.print.Printable.NO_SUCH_PAGE;
+            Graphics2D g2 = (Graphics2D) graphics;
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            BufferedImage img = multiPages.get(pageIndex).sheetImg;
+            double ix = pageFormat.getImageableX();
+            double iy = pageFormat.getImageableY();
+            double iw = pageFormat.getImageableWidth();
+            double ih = pageFormat.getImageableHeight();
+            double scale = Math.min(iw / img.getWidth(), ih / img.getHeight());
+            int dw = (int) Math.round(img.getWidth() * scale);
+            int dh = (int) Math.round(img.getHeight() * scale);
+            g2.drawImage(img, (int) Math.round(ix + (iw - dw) / 2.0), (int) Math.round(iy + (ih - dh) / 2.0), dw, dh,
+                    null);
+            return java.awt.print.Printable.PAGE_EXISTS;
+        });
+        if (job.printDialog()) {
+            try {
+                job.print();
+                setStatus("Sent " + multiPages.size() + " page(s) to printer", StudioTheme.SUCCESS);
+            } catch (Exception ex) {
+                setStatus("Print failed: " + ex.getMessage(), StudioTheme.DANGER);
+            }
+        }
+    }
+
+    /**
+     * Exports every generated sheet page as sticker_page_1.png, sticker_page_2.png,
+     * ...
+     */
+    private void exportAllPagesPng() {
+        if (multiPages == null || multiPages.isEmpty()) {
+            setStatus("Add and process photos first", StudioTheme.WARNING);
+            return;
+        }
+        try {
+            outputDir.mkdirs();
+            for (int i = 0; i < multiPages.size(); i++) {
+                StickerEngine.SheetPage p = multiPages.get(i);
+                BufferedImage img = engine.renderPreview(p.sheetImg, p.sheetPolys);
+                File out = new File(outputDir, "sticker_page_" + (i + 1) + ".png");
+                engine.exportPngPreview(img, out);
+            }
+            setStatus("Exported " + multiPages.size() + " page(s) to output folder", StudioTheme.SUCCESS);
+        } catch (Exception ex) {
+            setStatus("Multi-page export failed: " + ex.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    private void exportRaster(String ext, String desc) {
+        File f = chooseSave("sticker_preview." + ext, desc, ext);
+        if (f == null)
+            return;
+        try {
+            if ("png".equalsIgnoreCase(ext)) {
+                engine.exportPngPreview(previewImg, f);
+            } else {
+                BufferedImage rgb = new BufferedImage(previewImg.getWidth(), previewImg.getHeight(),
+                        BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = rgb.createGraphics();
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, rgb.getWidth(), rgb.getHeight());
+                g.drawImage(previewImg, 0, 0, null);
+                g.dispose();
+                javax.imageio.ImageIO.write(rgb, ext.toLowerCase(Locale.US), f);
+            }
+            setStatus("Saved " + ext.toUpperCase(Locale.US) + ": " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception e) {
+            setStatus(ext.toUpperCase(Locale.US) + " export failed: " + e.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    private void openSaveAsDialog() {
+        if (loadedPhotos.isEmpty() || previewImg == null) {
+            savePreferences();
+            setStatus("Settings saved — add photos to export files", StudioTheme.CYAN);
+            return;
+        }
+        JDialog dlg = new JDialog(this, "Save As / Choose Format", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 12));
+        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(18, 20, 16, 20));
+
+        JPanel head = new JPanel(new GridLayout(2, 1, 0, 2));
+        head.setOpaque(false);
+        JLabel t = new JLabel("Choose File Extension to Save");
+        t.setFont(StudioTheme.FONT_TITLE);
+        t.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel s = new JLabel("Select PDF, vector plotter formats, raster images, or a complete ZIP bundle.");
+        s.setFont(StudioTheme.FONT_SMALL);
+        s.setForeground(StudioTheme.TEXT_SECONDARY);
+        head.add(t);
+        head.add(s);
+
+        JPanel grid = new JPanel(new GridLayout(3, 3, 8, 8));
+        grid.setOpaque(false);
+
+        String[][] opts = {
+                { ".PDF  Print & Cut", "Artwork + reg + cutlines", "pdf_comb" },
+                { ".PDF  Cutlines Only", "Plotter vector paths", "pdf_cut" },
+                { ".PDF  Artwork Only", "Clean print sheet", "pdf_art" },
+                { ".SVG  Vector", "Cutter & web scalable", "svg" },
+                { ".DXF  AutoCAD", "Laser / CAD plotter", "dxf" },
+                { ".PNG  Image", "Lossless · Free in Trial", "png" },
+                { ".JPG  Image", "Compact · Free in Trial", "jpg" },
+                { ".BMP  Bitmap", "Uncompressed · Free", "bmp" },
+                { ".ZIP  All Formats", "Complete bundle", "zip" }
+        };
+        for (String[] o : opts) {
+            StudioCard c = new StudioCard(5);
+            c.setLayout(new GridLayout(2, 1, 0, 2));
+            c.setBorder(new EmptyBorder(10, 12, 10, 12));
+            c.setPreferredSize(new Dimension(150, 56));
+            c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            JLabel n = new JLabel(o[0], SwingConstants.LEFT);
+            n.setFont(StudioTheme.FONT_BODY_BOLD);
+            n.setForeground(StudioTheme.TEXT_PRIMARY);
+            JLabel d = new JLabel(o[1], SwingConstants.LEFT);
+            d.setFont(StudioTheme.FONT_MICRO);
+            d.setForeground(StudioTheme.TEXT_MUTED);
+            c.add(n);
+            c.add(d);
+            c.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    c.setCardColors(StudioTheme.BG_CARD_HOVER, StudioTheme.ACCENT);
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    c.setCardColors(StudioTheme.BG_CARD, StudioTheme.BORDER);
+                }
+
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    dlg.dispose();
+                    switch (o[2]) {
+                        case "pdf_comb" -> exportPdf("combined_pdf", "print_and_cut.pdf");
+                        case "pdf_cut" -> exportPdf("cutlines_pdf", "cutlines_only.pdf");
+                        case "pdf_art" -> exportPdf("artwork_pdf", "artwork_only.pdf");
+                        case "svg" -> exportSvg();
+                        case "dxf" -> exportDxf();
+                        case "png" -> exportPng();
+                        case "jpg" -> exportRaster("jpg", "JPEG Image");
+                        case "bmp" -> exportRaster("bmp", "BMP Image");
+                        case "zip" -> exportZip();
+                    }
+                }
+            });
+            grid.add(c);
+        }
+
+        JPanel bot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        bot.setOpaque(false);
+        StudioButton quick = new StudioButton("Quick Snapshot (Ctrl+S)", IconKind.SAVE, ButtonVariant.SECONDARY);
+        quick.addActionListener(e -> {
+            dlg.dispose();
+            performManualSave();
+        });
+        StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.GHOST);
+        cancel.addActionListener(e -> dlg.dispose());
+        bot.add(quick);
+        bot.add(cancel);
+
+        dlg.add(head, BorderLayout.NORTH);
+        dlg.add(grid, BorderLayout.CENTER);
+        dlg.add(bot, BorderLayout.SOUTH);
+        dlg.pack();
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
     }
 
     private void exportZip() {
         File f = chooseSave("sticker_cutlines_all.zip", "ZIP Archive", "zip");
-        if (f == null) return;
+        if (f == null)
+            return;
+        java.nio.file.Path tmpDir = null;
         try {
-            File tmp = new File(outputDir, "_zip_tmp");
-            tmp.mkdirs();
+            tmpDir = Files.createTempDirectory("ssp_zip_");
+            File tmp = tmpDir.toFile();
             File dxf = new File(tmp, "sticker_cutlines.dxf");
             File svg = new File(tmp, "sticker_cutlines.svg");
             File png = new File(tmp, "sticker_preview.png");
@@ -911,45 +3986,111 @@ public class StickerStudioApp extends JFrame {
             engine.exportPngPreview(previewImg, png);
             Map<String, File> pdfs = engine.exportMultipagePdfPackage(multiPages, tmp, "sticker_sheet");
             try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(f))) {
-                for (File pf : new File[]{dxf, svg, png, pdfs.get("combined_pdf"), pdfs.get("artwork_pdf"), pdfs.get("cutlines_pdf")}) {
+                for (File pf : new File[] { dxf, svg, png, pdfs.get("combined_pdf"), pdfs.get("artwork_pdf"),
+                        pdfs.get("cutlines_pdf") }) {
                     zos.putNextEntry(new ZipEntry(pf.getName()));
                     Files.copy(pf.toPath(), zos);
                     zos.closeEntry();
                 }
             }
-            JOptionPane.showMessageDialog(this, "ZIP Saved: " + f.getName());
-        } catch (Exception e) { JOptionPane.showMessageDialog(this, "ZIP failed: " + e.getMessage()); }
+            setStatus("Saved ZIP archive: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception e) {
+            setStatus("ZIP export failed: " + e.getMessage(), StudioTheme.DANGER);
+        } finally {
+            SecurityGuard.deleteTempTree(tmpDir);
+        }
     }
 
+    // ── Studio Canvas with Dot Grid, Drop Shadow & Empty Dropzone ────
+    @SuppressWarnings("serial")
     class CanvasPanel extends JPanel {
         private int dragIdx = -1;
+        private int resizeIdx = -1;
+        private int resizeCorner = -1; // 0=TL, 1=TR, 2=BL, 3=BR
+        private Rectangle resizeStartRect;
+        private BufferedImage resizeOrigImg;
+        private List<List<Point2D.Double>> resizeOrigPolys;
         private double grabDx, grabDy;
         private Point panStart;
+        private boolean dragHover = false;
 
         CanvasPanel() {
-            setBackground(BG_DARK);
+            setBackground(StudioTheme.BG_CANVAS);
             new DropTarget(this, new DropTargetAdapter() {
+                @Override
+                public void dragEnter(DropTargetDragEvent dtde) {
+                    dragHover = true;
+                    repaint();
+                }
+
+                @Override
+                public void dragExit(DropTargetEvent dte) {
+                    dragHover = false;
+                    repaint();
+                }
+
                 @Override
                 @SuppressWarnings("unchecked")
                 public void drop(DropTargetDropEvent dtde) {
+                    dragHover = false;
                     try {
                         dtde.acceptDrop(DnDConstants.ACTION_COPY);
-                        List<File> dropped = (List<File>) dtde.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+                        List<File> dropped = (List<File>) dtde.getTransferable()
+                                .getTransferData(DataFlavor.javaFileListFlavor);
                         if (dropped != null && !dropped.isEmpty()) {
-                            if (loadedPhotos.isEmpty() && !askPaperSizeBeforeAdd()) return;
                             addFiles(dropped.toArray(new File[0]));
                         }
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                    }
+                    repaint();
                 }
             });
             addMouseWheelListener(e -> {
+                if (previewImg == null)
+                    return;
                 canvasScale = Math.max(0.05, Math.min(5.0, canvasScale * (e.getWheelRotation() < 0 ? 1.15 : 0.87)));
                 updateZoomLabel();
                 repaint();
             });
             MouseAdapter ma = new MouseAdapter() {
-                @Override public void mousePressed(MouseEvent e) {
-                    if (SwingUtilities.isRightMouseButton(e) || SwingUtilities.isMiddleMouseButton(e)) {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (previewImg == null) {
+                        Rectangle dz = dropZoneBounds();
+                        if (dz.contains(e.getPoint()))
+                            openFiles();
+                    }
+                }
+
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    if (SwingUtilities.isRightMouseButton(e) && previewImg != null) {
+                        List<StickerEngine.Placement> list = currentPagePlacements();
+                        double sx = (e.getX() - originX()) / canvasScale;
+                        double sy = (e.getY() - originY()) / canvasScale;
+                        int hit = -1;
+                        for (int i = list.size() - 1; i >= 0; i--) {
+                            StickerEngine.Placement p = list.get(i);
+                            if (sx >= p.x && sx <= p.x + p.img.getWidth() && sy >= p.y
+                                    && sy <= p.y + p.img.getHeight()) {
+                                hit = i;
+                                break;
+                            }
+                        }
+                        if (hit >= 0) {
+                            selectedStickerIdx = hit;
+                            repaint();
+                            showStickerContextMenu(e.getX(), e.getY());
+                            return;
+                        }
+                        showCanvasContextMenu(e.getX(), e.getY());
+                        return;
+                    }
+                    if (SwingUtilities.isRightMouseButton(e) && previewImg == null) {
+                        showCanvasContextMenu(e.getX(), e.getY());
+                        return;
+                    }
+                    if (SwingUtilities.isMiddleMouseButton(e)) {
                         panStart = e.getPoint();
                         return;
                     }
@@ -957,12 +4098,31 @@ public class StickerStudioApp extends JFrame {
                         List<StickerEngine.Placement> list = currentPagePlacements();
                         double sx = (e.getX() - originX()) / canvasScale;
                         double sy = (e.getY() - originY()) / canvasScale;
+                        // Check corner resize handles of currently selected sticker first
+                        if (selectedStickerIdx >= 0 && selectedStickerIdx < list.size()) {
+                            StickerEngine.Placement sp = list.get(selectedStickerIdx);
+                            double ox = originX(), oy = originY();
+                            double rx = ox + sp.x * canvasScale, ry = oy + sp.y * canvasScale;
+                            double rw = sp.img.getWidth() * canvasScale, rh = sp.img.getHeight() * canvasScale;
+                            double[][] corners = { { rx, ry }, { rx + rw, ry }, { rx, ry + rh }, { rx + rw, ry + rh } };
+                            for (int c = 0; c < 4; c++) {
+                                if (Math.abs(e.getX() - corners[c][0]) <= 9 && Math.abs(e.getY() - corners[c][1]) <= 9) {
+                                    resizeIdx = selectedStickerIdx;
+                                    resizeCorner = c;
+                                    resizeStartRect = new Rectangle(sp.x, sp.y, sp.img.getWidth(), sp.img.getHeight());
+                                    resizeOrigImg = sp.img;
+                                    resizeOrigPolys = sp.polys;
+                                    return;
+                                }
+                            }
+                        }
                         selectedStickerIdx = -1;
                         for (int i = list.size() - 1; i >= 0; i--) {
                             StickerEngine.Placement p = list.get(i);
-                            if (sx >= p.x && sx <= p.x + p.img.getWidth() && sy >= p.y && sy <= p.y + p.img.getHeight()) {
+                            if (sx >= p.x && sx <= p.x + p.img.getWidth() && sy >= p.y
+                                    && sy <= p.y + p.img.getHeight()) {
                                 selectedStickerIdx = i;
-                                if ("Manual (Drag)".equals(cmbPlacement.getSelectedItem()) && !manualPlacements.isEmpty()) {
+                                if ("Manual (Drag)".equals(placementMode) && !manualPlacements.isEmpty()) {
                                     dragIdx = i;
                                     grabDx = sx - p.x;
                                     grabDy = sy - p.y;
@@ -970,15 +4130,15 @@ public class StickerStudioApp extends JFrame {
                                 break;
                             }
                         }
-                        boolean hasSel = selectedStickerIdx >= 0;
-                        btnRotateSelected.setEnabled(hasSel);
-                        btnFlipHSelected.setEnabled(hasSel);
-                        btnFlipVSelected.setEnabled(hasSel);
+                        if (selectedStickerIdx == -1) {
+                            panStart = e.getPoint();
+                        }
                         repaint();
-                        return;
                     }
                 }
-                @Override public void mouseDragged(MouseEvent e) {
+
+                @Override
+                public void mouseDragged(MouseEvent e) {
                     if (panStart != null) {
                         panX += e.getX() - panStart.x;
                         panY += e.getY() - panStart.y;
@@ -986,26 +4146,102 @@ public class StickerStudioApp extends JFrame {
                         repaint();
                         return;
                     }
+                    if (resizeIdx >= 0 && resizeStartRect != null && resizeIdx < currentPagePlacements().size()) {
+                        StickerEngine.Placement p = currentPagePlacements().get(resizeIdx);
+                        double sx = (e.getX() - originX()) / canvasScale;
+                        double minSize = Math.max(40.0, StickerEngine.mmToPx(10.0, engine.dpi));
+                        double aspect = (double) resizeStartRect.width / Math.max(1, resizeStartRect.height);
+                        double newW = switch (resizeCorner) {
+                            case 0, 2 -> (resizeStartRect.x + resizeStartRect.width) - sx;
+                            default -> sx - resizeStartRect.x;
+                        };
+                        newW = Math.max(minSize, Math.min(pageW, newW));
+                        double newH = Math.max(minSize, newW / Math.max(0.05, aspect));
+                        int nw = (int) Math.round(newW), nh = (int) Math.round(newH);
+                        int nx = (resizeCorner == 0 || resizeCorner == 2)
+                                ? resizeStartRect.x + resizeStartRect.width - nw : resizeStartRect.x;
+                        int ny = (resizeCorner == 0 || resizeCorner == 1)
+                                ? resizeStartRect.y + resizeStartRect.height - nh : resizeStartRect.y;
+                        p.x = Math.max(0, Math.min(pageW - nw, nx));
+                        p.y = Math.max(0, Math.min(pageH - nh, ny));
+                        double fx = (double) nw / Math.max(1, resizeOrigImg.getWidth());
+                        double fy = (double) nh / Math.max(1, resizeOrigImg.getHeight());
+                        BufferedImage scaled = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D sg = scaled.createGraphics();
+                        sg.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                        sg.drawImage(resizeOrigImg, 0, 0, nw, nh, null);
+                        sg.dispose();
+                        List<List<Point2D.Double>> sp = new ArrayList<>(resizeOrigPolys.size());
+                        for (List<Point2D.Double> poly : resizeOrigPolys) {
+                            List<Point2D.Double> np = new ArrayList<>(poly.size());
+                            for (Point2D.Double pt : poly) np.add(new Point2D.Double(pt.x * fx, pt.y * fy));
+                            sp.add(np);
+                        }
+                        p.img = scaled;
+                        p.polys = sp;
+                        setStatus(String.format(Locale.US, "Resizing sticker: %.1f × %.1f mm",
+                                StickerEngine.pxToMm(nw, engine.dpi), StickerEngine.pxToMm(nh, engine.dpi)), StudioTheme.CYAN);
+                        repaint();
+                        return;
+                    }
                     if (dragIdx >= 0) {
                         StickerEngine.Placement p = manualPlacements.get(dragIdx);
                         double sx = (e.getX() - originX()) / canvasScale;
                         double sy = (e.getY() - originY()) / canvasScale;
-                        p.x = Math.max(0, Math.min(pageW - p.img.getWidth(), (int) Math.round(sx - grabDx)));
-                        p.y = Math.max(0, Math.min(pageH - p.img.getHeight(), (int) Math.round(sy - grabDy)));
+                        int nx = Math.max(0, Math.min(pageW - p.img.getWidth(), (int) Math.round(sx - grabDx)));
+                        int ny = Math.max(0, Math.min(pageH - p.img.getHeight(), (int) Math.round(sy - grabDy)));
+                        // Smart Snap-to-Guide lines (sheet center + other sticker edges/centers)
+                        int snapPx = Math.max(12, (int) Math.round(8.0 / Math.max(0.05, canvasScale)));
+                        snapGuideX = null;
+                        snapGuideY = null;
+                        int cx = nx + p.img.getWidth() / 2;
+                        int cy = ny + p.img.getHeight() / 2;
+                        if (Math.abs(cx - pageW / 2) <= snapPx) {
+                            nx = pageW / 2 - p.img.getWidth() / 2;
+                            snapGuideX = pageW / 2;
+                        }
+                        if (Math.abs(cy - pageH / 2) <= snapPx) {
+                            ny = pageH / 2 - p.img.getHeight() / 2;
+                            snapGuideY = pageH / 2;
+                        }
+                        for (int i = 0; i < manualPlacements.size(); i++) {
+                            if (i == dragIdx) continue;
+                            StickerEngine.Placement o = manualPlacements.get(i);
+                            if (snapGuideX == null && Math.abs(nx - o.x) <= snapPx) { nx = o.x; snapGuideX = o.x; }
+                            if (snapGuideY == null && Math.abs(ny - o.y) <= snapPx) { ny = o.y; snapGuideY = o.y; }
+                        }
+                        p.x = nx;
+                        p.y = ny;
                         repaint();
                     }
                 }
-                @Override public void mouseReleased(MouseEvent e) {
+
+                @Override
+                public void mouseReleased(MouseEvent e) {
                     panStart = null;
+                    snapGuideX = null;
+                    snapGuideY = null;
+                    if (resizeIdx >= 0) {
+                        resizeIdx = -1;
+                        resizeCorner = -1;
+                        resizeStartRect = null;
+                        resizeOrigImg = null;
+                        resizeOrigPolys = null;
+                        rebuildCurrentSheet(currentPagePlacements());
+                        markDirty();
+                        setStatus("Resized sticker — cutlines updated", StudioTheme.SUCCESS);
+                        return;
+                    }
                     if (dragIdx >= 0) {
                         dragIdx = -1;
                         String preset = (String) cmbPreset.getSelectedItem();
                         double[] custom = "Custom".equals(preset)
-                                ? new double[]{((Number) spnCustomW.getValue()).doubleValue(), ((Number) spnCustomH.getValue()).doubleValue()}
+                                ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
+                                        ((Number) spnCustomH.getValue()).doubleValue() }
                                 : null;
                         StickerEngine.SheetPage page = engine.composeManualSheet(manualPlacements, preset, custom,
                                 ((Number) spnMargin.getValue()).doubleValue(), chkRegMarks.isSelected());
-                        multiPages = Collections.singletonList(page);
+                        multiPages = new ArrayList<>(Collections.singletonList(page));
                         sheetImg = page.sheetImg;
                         sheetPolys = page.sheetPolys;
                         previewImg = engine.renderPreview(sheetImg, sheetPolys);
@@ -1017,113 +4253,538 @@ public class StickerStudioApp extends JFrame {
             addMouseMotionListener(ma);
         }
 
-        private double originX() { return (getWidth() - previewImg.getWidth() * canvasScale) / 2.0 + panX; }
-        private double originY() { return (getHeight() - previewImg.getHeight() * canvasScale) / 2.0 + panY; }
+        private void showCanvasContextMenu(int x, int y) {
+            JPopupMenu menu = new JPopupMenu();
+            menu.setBackground(StudioTheme.BG_CARD);
+            menu.setBorder(BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1));
+            menu.add(styledMenuItem("Add Photos (Ctrl+O)", IconKind.PLUS, e -> openFiles()));
+            menu.add(styledMenuItem("Edit Canvas Size…", IconKind.LAYERS, e -> openCanvasSizeDialog()));
+            menu.addSeparator();
+            menu.add(styledMenuItem("Auto-Align Cutlines", IconKind.ALIGN, e -> autoAlignCurrentPage()));
+            menu.add(styledMenuItem("Fill Empty Space", IconKind.FILL, e -> fillCurrentPageSpace()));
+            menu.add(styledMenuItem("Zoom Fit (Ctrl+0)", IconKind.FIT, e -> zoomFit()));
+            menu.addSeparator();
+            menu.add(styledMenuItem("Export All (ZIP)", IconKind.DOWNLOAD, e -> exportZip()));
+            menu.show(this, x, y);
+        }
+
+        private void showStickerContextMenu(int x, int y) {
+            JPopupMenu menu = new JPopupMenu();
+            menu.setBackground(StudioTheme.BG_CARD);
+            menu.setBorder(BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1));
+            menu.add(styledMenuItem("Flip Horizontally (F)", IconKind.FLIP_H, e -> flipSelectedSticker(true, false)));
+            menu.add(styledMenuItem("Flip Vertically (V)", IconKind.FLIP_V, e -> flipSelectedSticker(false, true)));
+            menu.add(styledMenuItem("Rotate 90° (R)", IconKind.ROTATE, e -> rotateSelectedSticker()));
+            menu.addSeparator();
+            menu.add(styledMenuItem("Duplicate Sticker (Ctrl+D)", IconKind.COPY, e -> duplicateSelectedSticker()));
+            menu.add(styledMenuItem("Remove Sticker (Del)", IconKind.TRASH, e -> deleteSelectedSticker()));
+            menu.show(this, x, y);
+        }
+
+        private JMenuItem styledMenuItem(String text, IconKind icon, ActionListener al) {
+            JMenuItem mi = new JMenuItem(text, new VectorIcon(icon, 14, StudioTheme.TEXT_PRIMARY));
+            mi.setFont(StudioTheme.FONT_SMALL_BOLD);
+            mi.setForeground(StudioTheme.TEXT_PRIMARY);
+            mi.setBackground(StudioTheme.BG_CARD);
+            mi.setBorder(new EmptyBorder(6, 10, 6, 14));
+            mi.addActionListener(al);
+            return mi;
+        }
+
+        private Rectangle dropZoneBounds() {
+            int w = Math.min(440, getWidth() - 80);
+            int h = 230;
+            return new Rectangle((getWidth() - w) / 2, (getHeight() - h) / 2, w, h);
+        }
+
+        private double originX() {
+            return previewImg == null ? getWidth() / 2.0
+                    : (getWidth() - previewImg.getWidth() * canvasScale) / 2.0 + panX;
+        }
+
+        private double originY() {
+            return previewImg == null ? getHeight() / 2.0
+                    : (getHeight() - previewImg.getHeight() * canvasScale) / 2.0 + panY;
+        }
 
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
-            Graphics2D g2 = (Graphics2D) g;
+            Graphics2D g2 = (Graphics2D) g.create();
+            StudioTheme.enableAA(g2);
+
+            // Clean neutral pasteboard (like Illustrator / Affinity Designer)
+            g2.setColor(StudioTheme.BG_CANVAS);
+            g2.fillRect(0, 0, getWidth(), getHeight());
+
             if (previewImg == null) {
-                g2.setColor(TEXT_MUTED);
-                g2.setFont(new Font("Segoe UI", Font.PLAIN, 18));
-                String msg = "Click '+ Add Photos' to begin";
-                int sw = g2.getFontMetrics().stringWidth(msg);
-                g2.drawString(msg, (getWidth() - sw) / 2, getHeight() / 2);
+                paintEmptyState(g2);
+                g2.dispose();
                 return;
             }
+            setCursor(Cursor.getPredefinedCursor(
+                    dragIdx >= 0 || panStart != null ? Cursor.MOVE_CURSOR : Cursor.DEFAULT_CURSOR));
+
             int ox = (int) Math.round(originX());
             int oy = (int) Math.round(originY());
             int dw = (int) Math.round(previewImg.getWidth() * canvasScale);
             int dh = (int) Math.round(previewImg.getHeight() * canvasScale);
+
+            // Realistic soft sheet shadow
+            for (int i = 4; i >= 1; i--) {
+                g2.setColor(new Color(0, 0, 0, 26));
+                g2.fillRoundRect(ox - i * 2, oy + i * 2, dw + i * 4, dh + i * 4, 8, 8);
+            }
+
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g2.drawImage(previewImg, ox, oy, dw, dh, null);
+            StudioExtras.paintFinishOverlay(g2, ox, oy, dw, dh, finishMode);
+            // Snap-to-Guide alignment lines during manual drag
+            if (snapGuideX != null) {
+                int gx = (int) Math.round(ox + snapGuideX * canvasScale);
+                g2.setColor(StudioTheme.ACCENT);
+                g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{4f, 4f}, 0f));
+                g2.drawLine(gx, oy, gx, oy + dh);
+            }
+            if (snapGuideY != null) {
+                int gy = (int) Math.round(oy + snapGuideY * canvasScale);
+                g2.setColor(StudioTheme.ACCENT);
+                g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{4f, 4f}, 0f));
+                g2.drawLine(ox, gy, ox + dw, gy);
+            }
+            g2.setColor(StudioTheme.BORDER_STRONG);
+            g2.setStroke(new BasicStroke(1f));
+            g2.drawRect(ox, oy, dw, dh);
+
+            // Subtle print-safe margin guide (like Illustrator / Silhouette Studio)
+            if (chkSheetMode.isSelected() && pageW > 0 && pageH > 0) {
+                double marginMm = ((Number) spnMargin.getValue()).doubleValue();
+                double mmW = StickerEngine.pxToMm(pageW, engine.dpi);
+                double mmH = StickerEngine.pxToMm(pageH, engine.dpi);
+                int mx = (int) Math.round(dw * (marginMm / Math.max(1.0, mmW)));
+                int my = (int) Math.round(dh * (marginMm / Math.max(1.0, mmH)));
+                if (dw - mx * 2 > 16 && dh - my * 2 > 16) {
+                    g2.setColor(new Color(38, 128, 235, 90));
+                    g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+                            10f, new float[] { 4f, 4f }, 0f));
+                    g2.drawRect(ox + mx, oy + my, dw - mx * 2, dh - my * 2);
+                }
+            }
+
+            // Selected sticker highlight box with corner handles
             List<StickerEngine.Placement> list = currentPagePlacements();
             int highlightIdx = dragIdx >= 0 ? dragIdx : selectedStickerIdx;
             if (highlightIdx >= 0 && highlightIdx < list.size()) {
                 StickerEngine.Placement p = list.get(highlightIdx);
-                g2.setColor(CYAN);
-                g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{6f, 4f}, 0f));
-                g2.drawRect(
-                        (int) Math.round(ox + p.x * canvasScale),
-                        (int) Math.round(oy + p.y * canvasScale),
-                        (int) Math.round(p.img.getWidth() * canvasScale),
-                        (int) Math.round(p.img.getHeight() * canvasScale)
-                );
+                int rx = (int) Math.round(ox + p.x * canvasScale);
+                int ry = (int) Math.round(oy + p.y * canvasScale);
+                int rw = (int) Math.round(p.img.getWidth() * canvasScale);
+                int rh = (int) Math.round(p.img.getHeight() * canvasScale);
+
+                g2.setColor(StudioTheme.CYAN);
+                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f,
+                        new float[] { 6f, 4f }, 0f));
+                g2.drawRect(rx, ry, rw, rh);
+
+                g2.setStroke(new BasicStroke(1.5f));
+                int hs = 7;
+                int[][] corners = { { rx, ry }, { rx + rw, ry }, { rx, ry + rh }, { rx + rw, ry + rh } };
+                for (int[] c : corners) {
+                    g2.setColor(Color.WHITE);
+                    g2.fillRect(c[0] - hs / 2, c[1] - hs / 2, hs, hs);
+                    g2.setColor(StudioTheme.CYAN);
+                    g2.drawRect(c[0] - hs / 2, c[1] - hs / 2, hs, hs);
+                }
             }
+            paintRulers(g2, ox, oy, dw, dh);
+            g2.dispose();
+        }
+
+        private void paintRulers(Graphics2D g2, int ox, int oy, int dw, int dh) {
+            if (pageW <= 0 || pageH <= 0)
+                return;
+            int rulerSize = 20;
+            double mmW = StickerEngine.pxToMm(pageW, engine.dpi);
+            double mmH = StickerEngine.pxToMm(pageH, engine.dpi);
+            double pxPerMm = dw / Math.max(1.0, mmW);
+            int stepMm = pxPerMm < 1.2 ? 50 : (pxPerMm < 2.6 ? 20 : 10);
+
+            // Neutral graphite ruler bars
+            g2.setColor(new Color(38, 38, 38));
+            g2.fillRect(0, 0, getWidth(), rulerSize);
+            g2.fillRect(0, 0, rulerSize, getHeight());
+            g2.setColor(StudioTheme.BORDER);
+            g2.drawLine(0, rulerSize, getWidth(), rulerSize);
+            g2.drawLine(rulerSize, 0, rulerSize, getHeight());
+
+            g2.setFont(StudioTheme.font(Font.PLAIN, 9f));
+            for (int m = 0; m <= (int) Math.ceil(mmW); m += stepMm) {
+                int x = (int) Math.round(ox + m * pxPerMm);
+                if (x < rulerSize || x > getWidth())
+                    continue;
+                g2.setColor(StudioTheme.BORDER_STRONG);
+                g2.drawLine(x, rulerSize - 6, x, rulerSize);
+                g2.setColor(StudioTheme.TEXT_MUTED);
+                g2.drawString(String.valueOf(m), x + 2, 11);
+            }
+            for (int m = 0; m <= (int) Math.ceil(mmH); m += stepMm) {
+                int y = (int) Math.round(oy + m * (dh / Math.max(1.0, mmH)));
+                if (y < rulerSize || y > getHeight())
+                    continue;
+                g2.setColor(StudioTheme.BORDER_STRONG);
+                g2.drawLine(rulerSize - 6, y, rulerSize, y);
+                g2.setColor(StudioTheme.TEXT_MUTED);
+                g2.drawString(String.valueOf(m), 2, y + 10);
+            }
+            g2.setColor(StudioTheme.BG_SHELL);
+            g2.fillRect(0, 0, rulerSize, rulerSize);
+            g2.setColor(StudioTheme.TEXT_MUTED);
+            g2.setFont(StudioTheme.font(Font.BOLD, 8f));
+            g2.drawString("mm", 2, 13);
+        }
+
+        private void paintEmptyState(Graphics2D g2) {
+            Rectangle r = dropZoneBounds();
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+
+            // Restrained, editorial empty state (no glowing neon circles)
+            g2.setColor(dragHover ? StudioTheme.ACCENT_SOFT : StudioTheme.BG_PANEL);
+            g2.fill(new RoundRectangle2D.Float(r.x, r.y, r.width, r.height, 4, 4));
+
+            g2.setColor(dragHover ? StudioTheme.ACCENT : StudioTheme.BORDER_STRONG);
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(new RoundRectangle2D.Float(r.x + 0.5f, r.y + 0.5f, r.width - 1f, r.height - 1f, 4, 4));
+
+            int cx = r.x + r.width / 2;
+            int iy = r.y + 48;
+            new VectorIcon(IconKind.UPLOAD, 28, dragHover ? StudioTheme.ACCENT_HOVER : StudioTheme.TEXT_MUTED)
+                    .paintIcon(this, g2, cx - 14, iy);
+
+            g2.setFont(StudioTheme.font(Font.BOLD, 15f));
+            g2.setColor(StudioTheme.TEXT_PRIMARY);
+            String title = dragHover ? "Drop files to import" : "No document open";
+            int tw = g2.getFontMetrics().stringWidth(title);
+            g2.drawString(title, cx - tw / 2, iy + 58);
+
+            g2.setFont(StudioTheme.FONT_SMALL);
+            g2.setColor(StudioTheme.TEXT_MUTED);
+            String sub = "Open or drag PNG, JPG, WEBP, or BMP artwork";
+            int sw = g2.getFontMetrics().stringWidth(sub);
+            g2.drawString(sub, cx - sw / 2, iy + 80);
+
+            int bw = 128, bh = 30;
+            int bx = cx - bw / 2, by = iy + 104;
+            g2.setColor(StudioTheme.ACCENT);
+            g2.fill(new RoundRectangle2D.Float(bx, by, bw, bh, 4, 4));
+            g2.setColor(Color.WHITE);
+            g2.setFont(StudioTheme.FONT_SMALL_BOLD);
+            String btnTxt = "Open Images…";
+            int btw = g2.getFontMetrics().stringWidth(btnTxt);
+            g2.drawString(btnTxt, cx - btw / 2, by + 19);
         }
     }
 
-    private JPanel sectionHeader(String text) {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        p.setBackground(BG_CARD);
-        p.setMaximumSize(new Dimension(360, 32));
-        JLabel l = new JLabel(text);
-        l.setForeground(Color.WHITE);
-        l.setFont(new Font("Segoe UI", Font.BOLD, 12));
-        p.add(l);
-        return p;
+    // ── Control Builders ─────────────────────────────────────────────
+    private JComponent toolbarDivider() {
+        JPanel d = new JPanel();
+        d.setPreferredSize(new Dimension(1, 18));
+        d.setBackground(StudioTheme.BORDER_STRONG);
+        return d;
+    }
+
+    private StudioButton iconBtn(IconKind icon, String tooltip) {
+        StudioButton b = new StudioButton("", icon, ButtonVariant.GHOST);
+        b.setPreferredSize(new Dimension(28, 28));
+        b.setMargin(new Insets(0, 0, 0, 0));
+        b.setToolTipText(tooltip);
+        b.getAccessibleContext().setAccessibleName(tooltip);
+        return b;
     }
 
     private JComboBox<String> addCombo(JPanel parent, String label, String[] items, String def) {
-        JPanel row = new JPanel(new BorderLayout());
-        row.setOpaque(false);
-        row.setMaximumSize(new Dimension(360, 28));
-        JLabel l = new JLabel(label);
-        l.setForeground(TEXT_MUTED);
-        JComboBox<String> c = new JComboBox<>(items);
-        c.setSelectedItem(def);
+        JComboBox<String> c = StudioTheme.createComboBox(items, def);
+        c.setPreferredSize(new Dimension(118, 27));
         c.addActionListener(e -> runProcessing());
-        row.add(l, BorderLayout.WEST);
-        row.add(c, BorderLayout.EAST);
-        parent.add(row);
-        parent.add(Box.createVerticalStrut(4));
+        parent.add(StudioTheme.formRow(label, c));
+        parent.add(Box.createVerticalStrut(5));
         return c;
     }
 
     private JSpinner addSpinner(JPanel parent, String label, double val, double min, double max, double step) {
-        JPanel row = new JPanel(new BorderLayout());
-        row.setOpaque(false);
-        row.setMaximumSize(new Dimension(360, 28));
-        JLabel l = new JLabel(label);
-        l.setForeground(TEXT_MUTED);
-        JSpinner s = new JSpinner(new SpinnerNumberModel(val, min, max, step));
-        s.setPreferredSize(new Dimension(90, 24));
+        JSpinner s = StudioTheme.createSpinner(val, min, max, step);
+        s.setPreferredSize(new Dimension(84, 27));
         s.addChangeListener(e -> runProcessing());
-        row.add(l, BorderLayout.WEST);
-        row.add(s, BorderLayout.EAST);
-        parent.add(row);
-        parent.add(Box.createVerticalStrut(4));
+        parent.add(StudioTheme.formRow(label, s));
+        parent.add(Box.createVerticalStrut(5));
         return s;
     }
 
-    private JCheckBox addCheck(JPanel parent, String label, boolean def) {
-        JCheckBox c = new JCheckBox(label, def);
-        c.setOpaque(false);
-        c.setForeground(Color.WHITE);
-        c.setAlignmentX(Component.LEFT_ALIGNMENT);
-        c.addActionListener(e -> runProcessing());
-        parent.add(c);
-        return c;
+    private StudioToggle addToggle(JPanel parent, String label, boolean def) {
+        StudioToggle t = new StudioToggle(label, def);
+        t.setAlignmentX(Component.LEFT_ALIGNMENT);
+        t.addActionListener(e -> runProcessing());
+        parent.add(t);
+        return t;
     }
 
-    private JButton mkBtn(String text, Color bg, ActionListener al) {
-        JButton b = new JButton(text);
-        b.setBackground(bg);
-        b.setForeground(Color.WHITE);
-        b.setFocusPainted(false);
-        b.addActionListener(al);
-        return b;
+    // ── Persistent User Preferences (Encrypted Local File — no Windows Registry
+    // errors) ──
+    private static final File PREFS_FILE = new File(new File(System.getProperty("user.home"), ".sticker_studio_pro"),
+            "prefs.enc");
+
+    private static double clampDouble(String val, double def, double min, double max) {
+        try {
+            double d = Double.parseDouble(val);
+            return Math.max(min, Math.min(max, d));
+        } catch (Exception e) {
+            return def;
+        }
     }
 
-    private JButton mkFullBtn(String text, Color bg, ActionListener al) {
-        JButton b = mkBtn(text, bg, al);
-        b.setMaximumSize(new Dimension(360, 32));
-        b.setAlignmentX(Component.CENTER_ALIGNMENT);
-        return b;
+    private void loadPreferences() {
+        if (!PREFS_FILE.isFile())
+            return;
+        try {
+            byte[] dec = SecurityGuard.decrypt(Files.readAllBytes(PREFS_FILE.toPath()));
+            Properties p = new Properties();
+            try (ByteArrayInputStream bis = new ByteArrayInputStream(dec)) {
+                p.load(bis);
+            }
+            syncingCanvasSize = true;
+            cmbPreset.setSelectedItem(p.getProperty("pagePreset", "A4"));
+            spnCustomW.setValue(clampDouble(p.getProperty("canvasW"), 210.0, 50.0, 2000.0));
+            spnCustomH.setValue(clampDouble(p.getProperty("canvasH"), 297.0, 50.0, 2000.0));
+            cmbDpi.setSelectedItem(p.getProperty("dpi", "300 DPI"));
+            spnOffset.setValue(clampDouble(p.getProperty("offset"), 2.0, 0.0, 15.0));
+            spnSmooth.setValue(clampDouble(p.getProperty("smooth"), 0.2, 0.05, 2.0));
+            spnBleed.setValue(clampDouble(p.getProperty("bleed"), 0.0, 0.0, 5.0));
+            cmbJoin.setSelectedItem(p.getProperty("join", "round"));
+            spnSpacing.setValue(clampDouble(p.getProperty("spacing"), 5.0, 1.0, 30.0));
+            spnMargin.setValue(clampDouble(p.getProperty("margin"), 10.0, 2.0, 40.0));
+            chkRegMarks.setSelected(Boolean.parseBoolean(p.getProperty("regMarks", "true")));
+            chkAutoRotate.setSelected(Boolean.parseBoolean(p.getProperty("autoRotate", "true")));
+            chkFillSpace.setSelected(Boolean.parseBoolean(p.getProperty("fillSpace", "true")));
+            syncingCanvasSize = false;
+        } catch (Exception ignored) {
+            syncingCanvasSize = false;
+        }
+    }
+
+    private void savePreferences() {
+        try {
+            PREFS_FILE.getParentFile().mkdirs();
+            Properties p = new Properties();
+            p.setProperty("pagePreset", String.valueOf(cmbPreset.getSelectedItem()));
+            p.setProperty("canvasW", String.valueOf(((Number) spnCustomW.getValue()).doubleValue()));
+            p.setProperty("canvasH", String.valueOf(((Number) spnCustomH.getValue()).doubleValue()));
+            p.setProperty("dpi", String.valueOf(cmbDpi.getSelectedItem()));
+            p.setProperty("offset", String.valueOf(((Number) spnOffset.getValue()).doubleValue()));
+            p.setProperty("smooth", String.valueOf(((Number) spnSmooth.getValue()).doubleValue()));
+            p.setProperty("bleed", String.valueOf(((Number) spnBleed.getValue()).doubleValue()));
+            p.setProperty("join", String.valueOf(cmbJoin.getSelectedItem()));
+            p.setProperty("spacing", String.valueOf(((Number) spnSpacing.getValue()).doubleValue()));
+            p.setProperty("margin", String.valueOf(((Number) spnMargin.getValue()).doubleValue()));
+            p.setProperty("regMarks", String.valueOf(chkRegMarks.isSelected()));
+            p.setProperty("autoRotate", String.valueOf(chkAutoRotate.isSelected()));
+            p.setProperty("fillSpace", String.valueOf(chkFillSpace.isSelected()));
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            p.store(bos, "Sticker Studio Pro Preferences");
+            Files.write(PREFS_FILE.toPath(), SecurityGuard.encrypt(bos.toByteArray()));
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ── Auto-Save & Save-Before-Close ────────────────────────────────
+    private void initAutoSave() {
+        autoSaveTimer = new javax.swing.Timer(3000, e -> {
+            if (autoSaveEnabled && dirty) {
+                runSaveSnapshot(true);
+            }
+        });
+        autoSaveTimer.setRepeats(false);
+    }
+
+    private void markDirty() {
+        dirty = true;
+        if (autoSaveEnabled && autoSaveTimer != null) {
+            autoSaveTimer.restart();
+        }
+    }
+
+    private void toggleAutoSave() {
+        autoSaveEnabled = !autoSaveEnabled;
+        if (btnAutoSave != null) {
+            btnAutoSave.setVariant(autoSaveEnabled ? ButtonVariant.ACCENT_SOFT : ButtonVariant.GHOST);
+            btnAutoSave.setToolTipText(autoSaveEnabled
+                    ? "Auto-Save: ON — Click or press Ctrl+Shift+A to toggle"
+                    : "Auto-Save: OFF — Click or press Ctrl+Shift+A to toggle");
+        }
+        setStatus("Auto-Save " + (autoSaveEnabled ? "enabled (Ctrl+Shift+A)" : "paused"),
+                autoSaveEnabled ? StudioTheme.SUCCESS : StudioTheme.TEXT_MUTED);
+        if (autoSaveEnabled && dirty && autoSaveTimer != null)
+            autoSaveTimer.restart();
+    }
+
+    private void performManualSave() {
+        if (loadedPhotos.isEmpty() || previewImg == null) {
+            savePreferences();
+            dirty = false;
+            setStatus("Settings saved", StudioTheme.SUCCESS);
+            return;
+        }
+        File f = promptSaveFile(outputDir, "saved_sheet", "PNG Snapshot", "png");
+        if (f == null) return;
+        savePreferences();
+        try {
+            engine.exportPngPreview(previewImg, f);
+            dirty = false;
+            setStatus("Saved: " + f.getName(), StudioTheme.SUCCESS);
+        } catch (Exception ex) {
+            setStatus("Save failed: " + ex.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    private void runSaveSnapshot(boolean isAuto) {
+        savePreferences();
+        try {
+            if (previewImg != null && !loadedPhotos.isEmpty()) {
+                File snap = new File(outputDir, isAuto ? "autosave_sheet.png" : "saved_sheet.png");
+                engine.exportPngPreview(previewImg, snap);
+            }
+            dirty = false;
+            String ts = new java.text.SimpleDateFormat("h:mm a").format(new Date());
+            setStatus((isAuto ? "Auto-saved · " : "Saved · ") + ts, StudioTheme.SUCCESS);
+        } catch (Exception ex) {
+            setStatus("Save failed: " + ex.getMessage(), StudioTheme.DANGER);
+        }
+    }
+
+    private void handleWindowClosing() {
+        if (autoSaveTimer != null) autoSaveTimer.stop();
+        if (loadedPhotos.isEmpty()) {
+            savePreferences();
+            dispose();
+            System.exit(0);
+            return;
+        }
+        if (autoSaveEnabled) {
+            runSaveSnapshot(true);
+        }
+        JDialog dlg = new JDialog(this, "Save Before Closing", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 14));
+        ((JPanel) dlg.getContentPane()).setBorder(new EmptyBorder(20, 22, 16, 22));
+
+        JPanel head = new JPanel(new GridLayout(2, 1, 0, 3));
+        head.setOpaque(false);
+        JLabel t = new JLabel("Save your sticker sheet before closing?");
+        t.setFont(StudioTheme.FONT_TITLE);
+        t.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel s = new JLabel(autoSaveEnabled
+                ? "Auto-Save backup is saved. Export to PDF, PNG, SVG, DXF, or ZIP before exiting?"
+                : "You have loaded photos. Save your sheet before closing?");
+        s.setFont(StudioTheme.FONT_SMALL);
+        s.setForeground(StudioTheme.TEXT_SECONDARY);
+        head.add(t);
+        head.add(s);
+
+        final int[] action = { 3 }; // 0=saveAs, 1=quickSaveExit, 2=exitNoSave, 3=cancel
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        btns.setOpaque(false);
+
+        StudioButton bCancel = new StudioButton("Cancel", null, ButtonVariant.GHOST);
+        bCancel.addActionListener(e -> { action[0] = 3; dlg.dispose(); });
+        StudioButton bExit = new StudioButton("Exit", null, ButtonVariant.SECONDARY);
+        bExit.addActionListener(e -> { action[0] = 2; dlg.dispose(); });
+        StudioButton bQuick = new StudioButton("Save & Exit", IconKind.SAVE, ButtonVariant.SECONDARY);
+        bQuick.addActionListener(e -> { action[0] = 1; dlg.dispose(); });
+        StudioButton bSaveAs = new StudioButton("Save As…", IconKind.DOWNLOAD, ButtonVariant.PRIMARY);
+        bSaveAs.addActionListener(e -> { action[0] = 0; dlg.dispose(); });
+
+        btns.add(bCancel);
+        btns.add(bExit);
+        btns.add(bQuick);
+        btns.add(bSaveAs);
+
+        dlg.add(head, BorderLayout.NORTH);
+        dlg.add(btns, BorderLayout.SOUTH);
+        dlg.pack();
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
+
+        switch (action[0]) {
+            case 0 -> {
+                openSaveAsDialog();
+                savePreferences();
+                dispose();
+                System.exit(0);
+            }
+            case 1 -> {
+                runSaveSnapshot(false);
+                dispose();
+                System.exit(0);
+            }
+            case 2 -> {
+                savePreferences();
+                dispose();
+                System.exit(0);
+            }
+            default -> { /* Cancel — keep app open */ }
+        }
+    }
+
+    // ── Splash Screen ────────────────────────────────────────────────
+    private static JWindow showSplash() {
+        JWindow splash = new JWindow();
+        JPanel panel = new JPanel(new BorderLayout(14, 10));
+        panel.setBackground(StudioTheme.BG_SHELL);
+        panel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.ACCENT, 1),
+                new EmptyBorder(22, 28, 22, 28)));
+        try {
+            File iconFile = new File("static/app_icon.png");
+            if (iconFile.exists()) {
+                Image img = javax.imageio.ImageIO.read(iconFile).getScaledInstance(56, 56, Image.SCALE_SMOOTH);
+                panel.add(new JLabel(new ImageIcon(img)), BorderLayout.WEST);
+            }
+        } catch (Exception ignored) {
+        }
+        JPanel txt = new JPanel(new GridLayout(2, 1, 0, 4));
+        txt.setOpaque(false);
+        JLabel t1 = new JLabel("Sticker Studio Pro v" + APP_VERSION);
+        t1.setForeground(StudioTheme.TEXT_PRIMARY);
+        t1.setFont(StudioTheme.font(Font.BOLD, 17f));
+        JLabel t2 = new JLabel("Initializing Die-Cut Contour Engine…");
+        t2.setForeground(StudioTheme.CYAN);
+        t2.setFont(StudioTheme.FONT_SMALL);
+        txt.add(t1);
+        txt.add(t2);
+        panel.add(txt, BorderLayout.CENTER);
+        splash.setContentPane(panel);
+        splash.pack();
+        splash.setLocationRelativeTo(null);
+        splash.setVisible(true);
+        return splash;
     }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new StickerStudioApp().setVisible(true));
+        System.setProperty("awt.useSystemAAFontSettings", "on");
+        System.setProperty("swing.aatext", "true");
+        if (!SecurityGuard.verifyPackagedJarIntegrity()) {
+            JOptionPane.showMessageDialog(null,
+                    "Integrity check failed!\n\nThe application JAR does not match its SHA-256 checksum.\n"
+                            + "It may have been modified or corrupted. Please re-download from a trusted source.",
+                    "Security Integrity Warning", JOptionPane.ERROR_MESSAGE);
+            System.exit(1);
+        }
+        SwingUtilities.invokeLater(() -> {
+            JWindow splash = showSplash();
+            StickerStudioApp app = new StickerStudioApp();
+            app.setExtendedState(JFrame.MAXIMIZED_BOTH);
+            app.setVisible(true);
+            app.toFront();
+            app.requestFocus();
+            splash.dispose();
+        });
     }
 }

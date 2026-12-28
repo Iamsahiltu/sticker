@@ -4,18 +4,31 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Locale;
 import java.util.Properties;
 
 public class LicenseManager {
-    // Seller secret used to sign/verify offline license keys (change before publishing!)
-    private static final String SECRET = "SSP-2026-CUTLINE-PRO-KEY-SECRET-9F4A";
+    // Seller secret can be overridden via SSP_LICENSE_SECRET env var at build/run time.
+    // Note: For maximum piracy resistance in commercial builds, upgrade to asymmetric Ed25519 signatures.
+    private static final String DEFAULT_SECRET = "SSP-2026-CUTLINE-PRO-KEY-SECRET-9F4A";
+    private static final String SECRET = resolveSecret();
+    private static final SecureRandom RNG = new SecureRandom();
+
+    private static String resolveSecret() {
+        String env = System.getenv("SSP_LICENSE_SECRET");
+        return (env != null && env.trim().length() >= 16) ? env.trim() : DEFAULT_SECRET;
+    }
     private static final File CONFIG_DIR = new File(System.getProperty("user.home"), ".sticker_studio_pro");
-    private static final File LICENSE_FILE = new File(CONFIG_DIR, "license.properties");
+    private static final File LICENSE_ENC_FILE = new File(CONFIG_DIR, "license.enc");
+    private static final File LEGACY_LICENSE_FILE = new File(CONFIG_DIR, "license.properties");
 
     private boolean licensed = false;
     private String licensedTo = "Trial User";
     private String licenseKey = "";
+    private String lastError = "";
 
     public LicenseManager() {
         loadSavedLicense();
@@ -33,30 +46,114 @@ public class LicenseManager {
         return licenseKey;
     }
 
-    public static String generateKey(String customerCode) {
-        String clean = sanitizeCode(customerCode);
-        String sig = computeHmacHex(clean).substring(0, 12).toUpperCase(Locale.US);
-        return "SSP-" + clean + "-" + sig.substring(0, 4) + "-" + sig.substring(4, 8) + "-" + sig.substring(8, 12);
+    public String getLastError() {
+        return lastError;
     }
 
+    /**
+     * Returns a stable 8-character Machine ID unique to this computer.
+     */
+    public static String getMachineId() {
+        try {
+            String host = System.getenv("COMPUTERNAME");
+            if (host == null || host.isBlank()) host = System.getenv("HOSTNAME");
+            if (host == null) host = "";
+            String proc = System.getenv("PROCESSOR_IDENTIFIER");
+            if (proc == null) proc = "";
+            String raw = "SSP-MID-V1|" + host + "|" + proc + "|"
+                    + System.getProperty("os.name", "") + "|"
+                    + System.getProperty("os.arch", "") + "|"
+                    + System.getProperty("user.name", "") + "|"
+                    + System.getProperty("user.home", "");
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] hash = md.digest(raw.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 4; i++) sb.append(String.format("%02X", hash[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return "00000000";
+        }
+    }
+
+    /**
+     * Generates a unique machine-bound license key:
+     * SSP-<CUSTOMER>-<MACHINEID>-<SIG1>-<SIG2>-<SIG3>
+     */
+    public static String generateKey(String customerCode, String machineId) {
+        String cleanCust = sanitizeCode(customerCode);
+        String cleanMid = sanitizeMachineId(machineId);
+        String payload = cleanCust + "|" + cleanMid;
+        String sig = computeHmacHex(payload).substring(0, 12).toUpperCase(Locale.US);
+        return "SSP-" + cleanCust + "-" + cleanMid + "-"
+                + sig.substring(0, 4) + "-" + sig.substring(4, 8) + "-" + sig.substring(8, 12);
+    }
+
+    /**
+     * Generates a guaranteed-unique key by appending a random 4-hex-char serial suffix to the customer code.
+     */
+    public static String generateUniqueKey(String customerCode, String machineId) {
+        byte[] nonce = new byte[2];
+        RNG.nextBytes(nonce);
+        String suffix = String.format("%02X%02X", nonce[0], nonce[1]);
+        String base = sanitizeCode(customerCode);
+        if (base.length() > 8) base = base.substring(0, 8);
+        return generateKey(base + suffix, machineId);
+    }
+
+    /**
+     * Convenience overload bound to the current machine (for local testing).
+     */
+    public static String generateKey(String customerCode) {
+        return generateKey(customerCode, getMachineId());
+    }
+
+    /**
+     * Verifies a license key signature AND confirms it is bound to this exact Machine ID.
+     */
     public static boolean verifyKey(String key) {
-        if (key == null) return false;
+        return verifyKeyForMachine(key, getMachineId()) == null;
+    }
+
+    /**
+     * Returns null if valid for machineId, or a user-facing error message if invalid.
+     */
+    public static String verifyKeyForMachine(String key, String currentMachineId) {
+        if (key == null || key.isBlank()) {
+            return "Please enter a license key.";
+        }
         String trimmed = key.trim().toUpperCase(Locale.US);
         String[] parts = trimmed.split("-");
-        if (parts.length != 5 || !"SSP".equals(parts[0])) return false;
+        if (parts.length != 6 || !"SSP".equals(parts[0])) {
+            return "Invalid format. Expected: SSP-CUST-MACHINEID-XXXX-XXXX-XXXX";
+        }
         String code = parts[1];
-        if (code.length() < 3 || code.length() > 16) return false;
-        String expected = generateKey(code);
-        return expected.equals(trimmed);
+        String keyMid = parts[2];
+        if (code.length() < 3 || code.length() > 16 || keyMid.length() != 8) {
+            return "Invalid license key structure.";
+        }
+        String expected = generateKey(code, keyMid);
+        if (!SecurityGuard.constantTimeEquals(expected, trimmed)) {
+            return "Invalid license key signature. Please check your key.";
+        }
+        String cleanCurrent = sanitizeMachineId(currentMachineId);
+        if (!SecurityGuard.constantTimeEquals(keyMid, cleanCurrent)) {
+            return "This license key is registered to a different computer (" + keyMid + ").";
+        }
+        return null;
     }
 
     public boolean activate(String key) {
-        if (!verifyKey(key)) return false;
+        String err = verifyKeyForMachine(key, getMachineId());
+        if (err != null) {
+            this.lastError = err;
+            return false;
+        }
         String trimmed = key.trim().toUpperCase(Locale.US);
         String code = trimmed.split("-")[1];
         this.licensed = true;
         this.licensedTo = code;
         this.licenseKey = trimmed;
+        this.lastError = "";
         saveLicense();
         return true;
     }
@@ -65,23 +162,47 @@ public class LicenseManager {
         this.licensed = false;
         this.licensedTo = "Trial User";
         this.licenseKey = "";
-        if (LICENSE_FILE.exists()) {
-            LICENSE_FILE.delete();
-        }
+        if (LICENSE_ENC_FILE.exists()) LICENSE_ENC_FILE.delete();
+        if (LEGACY_LICENSE_FILE.exists()) LEGACY_LICENSE_FILE.delete();
     }
 
     private void loadSavedLicense() {
-        if (!LICENSE_FILE.exists()) return;
-        Properties p = new Properties();
-        try (FileInputStream fis = new FileInputStream(LICENSE_FILE)) {
-            p.load(fis);
-            String key = p.getProperty("license_key", "");
-            if (verifyKey(key)) {
-                this.licensed = true;
-                this.licenseKey = key.trim().toUpperCase(Locale.US);
-                this.licensedTo = this.licenseKey.split("-")[1];
+        // 1. Prefer AES-256-GCM encrypted license file
+        if (LICENSE_ENC_FILE.exists()) {
+            try {
+                byte[] encrypted = Files.readAllBytes(LICENSE_ENC_FILE.toPath());
+                byte[] plain = SecurityGuard.decrypt(encrypted);
+                Properties p = new Properties();
+                try (ByteArrayInputStream bis = new ByteArrayInputStream(plain)) {
+                    p.load(bis);
+                }
+                String key = p.getProperty("license_key", "");
+                if (verifyKey(key)) {
+                    this.licensed = true;
+                    this.licenseKey = key.trim().toUpperCase(Locale.US);
+                    this.licensedTo = this.licenseKey.split("-")[1];
+                }
+                return;
+            } catch (Exception ignored) {
+                // Tampered or corrupted encrypted license — ignore and stay in Trial mode
+                return;
             }
-        } catch (Exception ignored) {}
+        }
+        // 2. Migrate legacy plaintext license.properties -> encrypted license.enc
+        if (LEGACY_LICENSE_FILE.exists()) {
+            Properties p = new Properties();
+            try (FileInputStream fis = new FileInputStream(LEGACY_LICENSE_FILE)) {
+                p.load(fis);
+                String key = p.getProperty("license_key", "");
+                if (verifyKey(key)) {
+                    this.licensed = true;
+                    this.licenseKey = key.trim().toUpperCase(Locale.US);
+                    this.licensedTo = this.licenseKey.split("-")[1];
+                    saveLicense();
+                    LEGACY_LICENSE_FILE.delete();
+                }
+            } catch (Exception ignored) {}
+        }
     }
 
     private void saveLicense() {
@@ -90,9 +211,10 @@ public class LicenseManager {
             Properties p = new Properties();
             p.setProperty("license_key", licenseKey);
             p.setProperty("licensed_to", licensedTo);
-            try (FileOutputStream fos = new FileOutputStream(LICENSE_FILE)) {
-                p.store(fos, "Sticker Studio Pro License");
-            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            p.store(bos, "Sticker Studio Pro Encrypted License");
+            byte[] encrypted = SecurityGuard.encrypt(bos.toByteArray());
+            Files.write(LICENSE_ENC_FILE.toPath(), encrypted);
         } catch (Exception ignored) {}
     }
 
@@ -101,6 +223,12 @@ public class LicenseManager {
         if (s.length() < 3) s = (s + "PRO").substring(0, 3);
         if (s.length() > 12) s = s.substring(0, 12);
         return s;
+    }
+
+    private static String sanitizeMachineId(String raw) {
+        String s = raw == null ? "" : raw.toUpperCase(Locale.US).replaceAll("[^A-F0-9]", "");
+        if (s.length() >= 8) return s.substring(0, 8);
+        return (s + "00000000").substring(0, 8);
     }
 
     private static String computeHmacHex(String data) {

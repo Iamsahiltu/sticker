@@ -2,14 +2,16 @@ package sticker;
 
 public class KeyGen {
     public static void main(String[] args) {
-        String customer = args.length > 0 ? String.join("", args) : "PROUSER";
-        String key = LicenseManager.generateKey(customer);
-        System.out.println("====================================================");
-        System.out.println(" Sticker Studio Pro — Seller License Key Generator");
-        System.out.println("====================================================");
+        String customer = args.length > 0 && !args[0].isBlank() ? args[0] : "USER";
+        String machineId = args.length > 1 && !args[1].isBlank() ? args[1] : LicenseManager.getMachineId();
+        String key = LicenseManager.generateUniqueKey(customer, machineId);
+        System.out.println("============================================================");
+        System.out.println(" Sticker Studio Pro — Unique Machine-Bound Key Generator");
+        System.out.println("============================================================");
         System.out.println(" Customer Code : " + customer);
-        System.out.println(" License Key   : " + key);
-        System.out.println(" Verified      : " + LicenseManager.verifyKey(key));
-        System.out.println("====================================================");
+        System.out.println(" Machine ID    : " + machineId.toUpperCase());
+        System.out.println(" Unique Key    : " + key);
+        System.out.println(" Valid Here    : " + (LicenseManager.verifyKeyForMachine(key, machineId) == null));
+        System.out.println("============================================================");
     }
 }

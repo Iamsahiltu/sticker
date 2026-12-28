@@ -6,3 +6,6 @@ StickerStudioPro.jar
 app_temp/
 output/
 *.class
+android/.gradle/
+android/build/
+*.tmp$$

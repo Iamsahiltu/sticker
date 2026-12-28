@@ -10,7 +10,7 @@ if exist "%JAVA_BIN%\javac.exe" (
 )
 
 if not exist "%~dp0java\out" mkdir "%~dp0java\out"
-"%JAVAC%" -d "%~dp0java\out" "%~dp0java\src\sticker\StickerEngine.java" "%~dp0java\src\sticker\LicenseManager.java" "%~dp0java\src\sticker\StickerStudioApp.java"
+"%JAVAC%" -encoding UTF-8 -d "%~dp0java\out" "%~dp0java\src\sticker\SecurityGuard.java" "%~dp0java\src\sticker\StickerEngine.java" "%~dp0java\src\sticker\LicenseManager.java" "%~dp0java\src\sticker\StudioTheme.java" "%~dp0java\src\sticker\StudioImagePicker.java" "%~dp0java\src\sticker\StudioExtras.java" "%~dp0java\src\sticker\StickerStudioApp.java"
 if %errorlevel% neq 0 (
     echo [ERROR] Java compilation failed.
     pause

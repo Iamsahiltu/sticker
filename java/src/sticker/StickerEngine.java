@@ -6,7 +6,6 @@ import java.awt.geom.*;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.*;
 import java.util.List;
 import java.util.zip.DeflaterOutputStream;
@@ -94,68 +93,49 @@ public class StickerEngine {
     }
 
     public BufferedImage loadImage(File file) throws IOException {
-        BufferedImage raw = null;
-        try {
-            raw = ImageIO.read(file);
-        } catch (Exception ignored) {}
-        if (raw == null) {
-            raw = decodeViaWindowsWic(file);
+        try (javax.imageio.stream.ImageInputStream iis = ImageIO.createImageInputStream(file)) {
+            return decodeImageSafely(iis, file.getName());
         }
-        if (raw == null) {
-            throw new IOException("Unsupported or unreadable image: " + file.getName());
-        }
-        return toARGB(raw);
     }
 
     public BufferedImage loadImage(byte[] bytes) throws IOException {
-        BufferedImage raw = null;
-        try {
-            raw = ImageIO.read(new ByteArrayInputStream(bytes));
-        } catch (Exception ignored) {}
-        if (raw == null) {
-            File tmp = File.createTempFile("ssp_img_", ".bin");
-            try {
-                Files.write(tmp.toPath(), bytes);
-                raw = decodeViaWindowsWic(tmp);
-            } finally {
-                tmp.delete();
-            }
+        if (bytes == null || bytes.length == 0) {
+            throw new IOException("Empty image bytes");
         }
-        if (raw == null) {
-            throw new IOException("Unsupported or unreadable image bytes");
+        try (javax.imageio.stream.ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            return decodeImageSafely(iis, "image bytes");
         }
-        return toARGB(raw);
     }
 
     /**
-     * Fallback decoder using Windows PresentationCore (WIC) so WebP, CMYK JPEG, TIFF,
-     * and exotic PNG/JPG variants are all readable without external Java libraries.
+     * Checks image dimensions BEFORE decoding pixels to prevent decompression-bomb OOM crashes.
      */
-    private static BufferedImage decodeViaWindowsWic(File file) {
-        if (!System.getProperty("os.name", "").toLowerCase(Locale.US).contains("win")) return null;
-        File outPng = null;
-        try {
-            outPng = File.createTempFile("ssp_wic_", ".png");
-            String inPath = file.getAbsolutePath().replace("'", "''");
-            String outPath = outPng.getAbsolutePath().replace("'", "''");
-            String ps = "Add-Type -AssemblyName PresentationCore; " +
-                    "$s = [System.IO.File]::OpenRead('" + inPath + "'); " +
-                    "$d = [System.Windows.Media.Imaging.BitmapDecoder]::Create($s, [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad); " +
-                    "$e = New-Object System.Windows.Media.Imaging.PngBitmapEncoder; " +
-                    "$e.Frames.Add($d.Frames[0]); " +
-                    "$o = [System.IO.File]::Create('" + outPath + "'); " +
-                    "$e.Save($o); $o.Close(); $s.Close()";
-            Process p = new ProcessBuilder("powershell.exe", "-NoProfile", "-Command", ps)
-                    .redirectErrorStream(true).start();
-            p.waitFor();
-            if (p.exitValue() == 0 && outPng.exists() && outPng.length() > 0) {
-                return ImageIO.read(outPng);
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (outPng != null) outPng.delete();
+    private BufferedImage decodeImageSafely(javax.imageio.stream.ImageInputStream iis, String label) throws IOException {
+        if (iis == null) throw new IOException("Unsupported or unreadable image: " + label);
+        Iterator<javax.imageio.ImageReader> readers = ImageIO.getImageReaders(iis);
+        if (!readers.hasNext()) {
+            throw new IOException("Unsupported or unreadable image: " + label);
         }
-        return null;
+        javax.imageio.ImageReader reader = readers.next();
+        try {
+            reader.setInput(iis, true, true);
+            int w = reader.getWidth(0);
+            int h = reader.getHeight(0);
+            if (w <= 0 || h <= 0) {
+                throw new IOException("Invalid image dimensions: " + label);
+            }
+            if (w > SecurityGuard.MAX_IMAGE_DIM || h > SecurityGuard.MAX_IMAGE_DIM
+                    || (long) w * h > SecurityGuard.MAX_IMAGE_PIXELS) {
+                throw new SecurityException("Blocked oversized image (" + w + "x" + h + " px exceeds safety limit): " + label);
+            }
+            BufferedImage raw = reader.read(0);
+            if (raw == null) {
+                throw new IOException("Unsupported or unreadable image: " + label);
+            }
+            return toARGB(raw);
+        } finally {
+            reader.dispose();
+        }
     }
 
     public static BufferedImage toARGB(BufferedImage src) {
@@ -1378,6 +1358,49 @@ public class StickerEngine {
             boolean edgeSharpen,
             boolean alphaCleanup
     ) {
+        return applyEffects(src, upscaleFactor, 0, contrastBoost, 1.0,
+                Math.min(100, (int) Math.round((Math.max(0.0, deblurAmount) * 35.0) + (edgeSharpen ? 25.0 : 0.0))),
+                0, alphaCleanup, 0, false, false);
+    }
+
+    /**
+     * Full production image effects pipeline: upscale, brightness, contrast,
+     * saturation, warmth, RGB unsharp mask, alpha cleanup, sticker outline & shadow.
+     */
+    public BufferedImage applyEffects(
+            BufferedImage src,
+            double upscaleFactor,
+            int brightness,
+            double contrast,
+            double saturation,
+            int sharpness,
+            int warmth,
+            boolean alphaCleanup,
+            int whiteOutlinePx,
+            boolean dropShadow,
+            boolean invertColors
+    ) {
+        return applyEffects(src, upscaleFactor, brightness, contrast, saturation, sharpness,
+                warmth, alphaCleanup, whiteOutlinePx, Color.WHITE, dropShadow, invertColors);
+    }
+
+    /**
+     * Full production image effects pipeline with custom sticker border color.
+     */
+    public BufferedImage applyEffects(
+            BufferedImage src,
+            double upscaleFactor,
+            int brightness,
+            double contrast,
+            double saturation,
+            int sharpness,
+            int warmth,
+            boolean alphaCleanup,
+            int whiteOutlinePx,
+            Color outlineColor,
+            boolean dropShadow,
+            boolean invertColors
+    ) {
         int nw = Math.max(1, (int) Math.round(src.getWidth() * Math.max(1.0, upscaleFactor)));
         int nh = Math.max(1, (int) Math.round(src.getHeight() * Math.max(1.0, upscaleFactor)));
         BufferedImage up = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
@@ -1386,31 +1409,152 @@ public class StickerEngine {
         g.drawImage(src, 0, 0, nw, nh, null);
         g.dispose();
 
-        // Simple contrast & unsharp boost
-        BufferedImage out = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
-        double gain = 1.0 + Math.max(0.0, deblurAmount) * 0.35 + (edgeSharpen ? 0.2 : 0.0);
+        int[] srcPx = up.getRGB(0, 0, nw, nh, null, 0, nw);
+        int[] outPx = new int[srcPx.length];
+        double sharpAmt = Math.max(0.0, sharpness / 100.0) * 1.1;
+
         for (int y = 0; y < nh; y++) {
+            int row = y * nw;
             for (int x = 0; x < nw; x++) {
-                int argb = up.getRGB(x, y);
+                int argb = srcPx[row + x];
                 int a = (argb >>> 24) & 0xFF;
                 if (alphaCleanup) {
                     a = a < 24 ? 0 : (a > 230 ? 255 : a);
                 }
-                int r = (argb >>> 16) & 0xFF;
-                int gr = (argb >>> 8) & 0xFF;
-                int b = argb & 0xFF;
-                r = clamp255((int) ((r - 128) * contrastBoost + 128));
-                gr = clamp255((int) ((gr - 128) * contrastBoost + 128));
-                b = clamp255((int) ((b - 128) * contrastBoost + 128));
-                if (gain > 1.05 && x > 0 && y > 0 && x < nw - 1 && y < nh - 1) {
-                    int avgR = ((((up.getRGB(x - 1, y) >>> 16) & 0xFF) + ((up.getRGB(x + 1, y) >>> 16) & 0xFF)
-                            + ((up.getRGB(x, y - 1) >>> 16) & 0xFF) + ((up.getRGB(x, y + 1) >>> 16) & 0xFF)) / 4);
-                    r = clamp255((int) (r + (r - avgR) * (gain - 1.0)));
+                if (a == 0) {
+                    outPx[row + x] = 0;
+                    continue;
                 }
-                out.setRGB(x, y, (a << 24) | (r << 16) | (gr << 8) | b);
+                double r = (argb >>> 16) & 0xFF;
+                double gr = (argb >>> 8) & 0xFF;
+                double b = argb & 0xFF;
+
+                // RGB unsharp mask
+                if (sharpAmt > 0.01 && x > 0 && y > 0 && x < nw - 1 && y < nh - 1) {
+                    int pL = srcPx[row + x - 1], pR = srcPx[row + x + 1];
+                    int pU = srcPx[row - nw + x], pD = srcPx[row + nw + x];
+                    double avgR = (((pL >>> 16) & 0xFF) + ((pR >>> 16) & 0xFF) + ((pU >>> 16) & 0xFF) + ((pD >>> 16) & 0xFF)) * 0.25;
+                    double avgG = (((pL >>> 8) & 0xFF) + ((pR >>> 8) & 0xFF) + ((pU >>> 8) & 0xFF) + ((pD >>> 8) & 0xFF)) * 0.25;
+                    double avgB = ((pL & 0xFF) + (pR & 0xFF) + (pU & 0xFF) + (pD & 0xFF)) * 0.25;
+                    r += (r - avgR) * sharpAmt;
+                    gr += (gr - avgG) * sharpAmt;
+                    b += (b - avgB) * sharpAmt;
+                }
+
+                // Brightness & contrast
+                r = (r - 128.0) * contrast + 128.0 + brightness;
+                gr = (gr - 128.0) * contrast + 128.0 + brightness;
+                b = (b - 128.0) * contrast + 128.0 + brightness;
+
+                // Warmth
+                if (warmth != 0) {
+                    r += warmth * 0.85;
+                    gr += warmth * 0.15;
+                    b -= warmth * 0.85;
+                }
+
+                // Saturation
+                if (Math.abs(saturation - 1.0) > 0.01) {
+                    double luma = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+                    r = luma + (r - luma) * saturation;
+                    gr = luma + (gr - luma) * saturation;
+                    b = luma + (b - luma) * saturation;
+                }
+
+                if (invertColors) {
+                    r = 255.0 - r;
+                    gr = 255.0 - gr;
+                    b = 255.0 - b;
+                }
+
+                outPx[row + x] = (a << 24) | (clamp255((int) Math.round(r)) << 16)
+                        | (clamp255((int) Math.round(gr)) << 8) | clamp255((int) Math.round(b));
             }
         }
+
+        BufferedImage out = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
+        out.setRGB(0, 0, nw, nh, outPx, 0, nw);
+
+        if (whiteOutlinePx > 0 || dropShadow) {
+            int pad = Math.max(whiteOutlinePx, dropShadow ? 10 : 0) + 4;
+            int cw = nw + pad * 2, ch = nh + pad * 2;
+            BufferedImage fx = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D fg = fx.createGraphics();
+            fg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+            if (dropShadow) {
+                BufferedImage sh = tintAlphaMask(out, new Color(0, 0, 0, 95));
+                fg.drawImage(sh, pad + 3, pad + 5, null);
+                fg.drawImage(sh, pad + 1, pad + 3, null);
+            }
+            if (whiteOutlinePx > 0) {
+                BufferedImage outlineMask = tintAlphaMask(out, outlineColor != null ? outlineColor : Color.WHITE);
+                int r = whiteOutlinePx;
+                int steps = Math.max(8, r * 3);
+                for (int i = 0; i < steps; i++) {
+                    double ang = (2.0 * Math.PI * i) / steps;
+                    int dx = (int) Math.round(Math.cos(ang) * r);
+                    int dy = (int) Math.round(Math.sin(ang) * r);
+                    fg.drawImage(outlineMask, pad + dx, pad + dy, null);
+                }
+            }
+            fg.drawImage(out, pad, pad, null);
+            fg.dispose();
+            return fx;
+        }
         return out;
+    }
+
+    /**
+     * Softens edge alpha by a small feather radius (0-4 px) for clean cutouts.
+     */
+    public BufferedImage featherAlphaEdges(BufferedImage src, int radius) {
+        if (radius <= 0) return src;
+        int w = src.getWidth(), h = src.getHeight();
+        int[] px = src.getRGB(0, 0, w, h, null, 0, w);
+        int[] out = Arrays.copyOf(px, px.length);
+        for (int y = radius; y < h - radius; y++) {
+            int row = y * w;
+            for (int x = radius; x < w - radius; x++) {
+                int argb = px[row + x];
+                int a = (argb >>> 24) & 0xFF;
+                if (a == 0) continue;
+                int sum = 0, cnt = 0;
+                for (int dy = -radius; dy <= radius; dy++) {
+                    int r2 = (y + dy) * w;
+                    for (int dx = -radius; dx <= radius; dx++) {
+                        sum += (px[r2 + x + dx] >>> 24) & 0xFF;
+                        cnt++;
+                    }
+                }
+                int avg = sum / cnt;
+                int na = Math.min(a, avg);
+                if (na != a) {
+                    out[row + x] = (na << 24) | (argb & 0x00FFFFFF);
+                }
+            }
+        }
+        BufferedImage res = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        res.setRGB(0, 0, w, h, out, 0, w);
+        return res;
+    }
+
+    private BufferedImage tintAlphaMask(BufferedImage src, Color color) {
+        int w = src.getWidth(), h = src.getHeight();
+        BufferedImage mask = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        int rgb = color.getRGB() & 0x00FFFFFF;
+        int baseA = color.getAlpha();
+        int[] px = src.getRGB(0, 0, w, h, null, 0, w);
+        int[] out = new int[px.length];
+        for (int i = 0; i < px.length; i++) {
+            int a = (px[i] >>> 24) & 0xFF;
+            if (a > 0) {
+                int na = (a * baseA) / 255;
+                out[i] = (na << 24) | rgb;
+            }
+        }
+        mask.setRGB(0, 0, w, h, out, 0, w);
+        return mask;
     }
 
     private static int clamp255(int v) {
