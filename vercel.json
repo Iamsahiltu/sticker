@@ -1,5 +1,7 @@
 {
-  "buildCommand": "",
+  "framework": null,
+  "installCommand": "echo No install needed",
+  "buildCommand": "echo Static site ready",
   "outputDirectory": "public",
   "cleanUrls": true
 }
