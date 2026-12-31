@@ -4213,10 +4213,20 @@ public class StickerStudioApp extends JFrame {
         JSlider slCorner = StudioTheme.createSlider(0, 50, 12);
         JSlider slSides = StudioTheme.createSlider(3, 12, 5);
         JSlider slRotate = StudioTheme.createSlider(0, 360, 0);
+        JSlider slImgZoom = StudioTheme.createSlider(50, 250, 100);
+
+        String[] fillModes = { "Whole Shape (Filled)", "Border Only (Outline)", "Photo Only (No Fill)" };
+        JComboBox<String> cmbFillMode = StudioTheme.createComboBox(fillModes, "Whole Shape (Filled)");
+
+        // Normalized pan offsets (-1.0 .. +1.0) so preview drag maps 1:1 to full-res export
+        final double[] imgPan = { 0.0, 0.0 };
 
         java.util.function.Function<BufferedImage, BufferedImage> renderShapeImg = src -> {
             int base = (src != null) ? Math.max(240, Math.min(src.getWidth(), src.getHeight())) : 520;
-            int bw = slBorder.getValue();
+            String mode = String.valueOf(cmbFillMode.getSelectedItem());
+            boolean borderOnly = "Border Only (Outline)".equals(mode);
+            boolean fillSolid = "Whole Shape (Filled)".equals(mode);
+            int bw = borderOnly ? Math.max(2, slBorder.getValue()) : slBorder.getValue();
             int pad = bw + 8;
             double sw = base * (slWidthPct.getValue() / 100.0);
             double sh = base * (slHeightPct.getValue() / 100.0);
@@ -4243,19 +4253,22 @@ public class StickerStudioApp extends JFrame {
             StudioTheme.enableAA(g2);
 
             Color fill = pickFillCol.getColor();
-            if (fill != null) {
+            if (fillSolid && fill != null) {
                 g2.setColor(fill);
                 g2.fill(finalSh);
             }
-            if (src != null) {
+            if (!borderOnly && src != null) {
                 Shape oldClip = g2.getClip();
                 g2.setClip(finalSh);
+                double zoom = slImgZoom.getValue() / 100.0;
                 double fit = Math.max(outW / (double) Math.max(1, src.getWidth()),
-                        outH / (double) Math.max(1, src.getHeight()));
+                        outH / (double) Math.max(1, src.getHeight())) * zoom;
                 int dw = Math.max(1, (int) Math.round(src.getWidth() * fit));
                 int dh = Math.max(1, (int) Math.round(src.getHeight() * fit));
+                int dx = (outW - dw) / 2 + (int) Math.round(imgPan[0] * outW * 0.5);
+                int dy = (outH - dh) / 2 + (int) Math.round(imgPan[1] * outH * 0.5);
                 g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                g2.drawImage(src, (outW - dw) / 2, (outH - dh) / 2, dw, dh, null);
+                g2.drawImage(src, dx, dy, dw, dh, null);
                 g2.setClip(oldClip);
             }
             Color bc = pickBorderCol.getColor();
@@ -4268,12 +4281,47 @@ public class StickerStudioApp extends JFrame {
             return out;
         };
 
-        JPanel previewBox = createPreviewBox("LIVE CUSTOM SHAPE PREVIEW", () -> {
+        JPanel previewBox = createPreviewBox("LIVE PREVIEW · DRAG TO MOVE IMAGE", () -> {
             int pIdx = cmbPhoto.getSelectedIndex();
             BufferedImage src = (pIdx > 0 && pIdx - 1 < loadedPhotos.size())
                     ? scaleForPreview(loadedPhotos.get(pIdx - 1).img, 360)
                     : null;
             return renderShapeImg.apply(src);
+        });
+        previewBox.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+
+        // Interactive drag-to-pan + scroll-to-zoom + double-click reset inside preview
+        final Point[] dragStart = { null };
+        final double[] panStart = { 0.0, 0.0 };
+        java.awt.event.MouseAdapter panAdapter = new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    imgPan[0] = 0.0;
+                    imgPan[1] = 0.0;
+                    slImgZoom.setValue(100);
+                    previewBox.repaint();
+                    return;
+                }
+                dragStart[0] = e.getPoint();
+                panStart[0] = imgPan[0];
+                panStart[1] = imgPan[1];
+            }
+            @Override public void mouseDragged(java.awt.event.MouseEvent e) {
+                if (dragStart[0] == null) return;
+                double scale = Math.max(120.0, Math.min(previewBox.getWidth(), previewBox.getHeight()) * 0.45);
+                imgPan[0] = Math.max(-1.5, Math.min(1.5, panStart[0] + (e.getX() - dragStart[0].x) / scale));
+                imgPan[1] = Math.max(-1.5, Math.min(1.5, panStart[1] + (e.getY() - dragStart[0].y) / scale));
+                previewBox.repaint();
+            }
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                dragStart[0] = null;
+            }
+        };
+        previewBox.addMouseListener(panAdapter);
+        previewBox.addMouseMotionListener(panAdapter);
+        previewBox.addMouseWheelListener(e -> {
+            int next = slImgZoom.getValue() - e.getWheelRotation() * 10;
+            slImgZoom.setValue(Math.max(50, Math.min(250, next)));
         });
 
         JPanel controls = new JPanel();
@@ -4284,19 +4332,34 @@ public class StickerStudioApp extends JFrame {
                 BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER),
                 new EmptyBorder(14, 14, 14, 14)));
         controls.add(StudioTheme.formRow("Shape", cmbShape));
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(StudioTheme.formRow("Style", cmbFillMode));
         controls.add(Box.createVerticalStrut(8));
         controls.add(StudioTheme.formRow("Fill Color", pickFillCol));
         controls.add(Box.createVerticalStrut(6));
         controls.add(StudioTheme.formRow("Border Color", pickBorderCol));
         controls.add(Box.createVerticalStrut(8));
         controls.add(sliderRow("Border Width", slBorder, v -> v + " px"));
+        controls.add(sliderRow("Image Zoom", slImgZoom, v -> v + "%"));
         controls.add(sliderRow("Width Ratio", slWidthPct, v -> v + "%"));
         controls.add(sliderRow("Height Ratio", slHeightPct, v -> v + "%"));
         controls.add(sliderRow("Corner Radius", slCorner, v -> v + "%"));
         controls.add(sliderRow("Sides / Points", slSides, String::valueOf));
         controls.add(sliderRow("Rotate", slRotate, v -> v + "°"));
         controls.add(Box.createVerticalStrut(6));
-        JLabel tip = new JLabel("<html>Choose <b>(Solid Shape Sticker)</b> for blank shapes,<br/>or pick a photo to crop into any custom shape.</html>");
+        StudioButton btnResetPan = new StudioButton("Reset Image Position", IconKind.UNDO, ButtonVariant.SECONDARY);
+        btnResetPan.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnResetPan.setAlignmentX(Component.LEFT_ALIGNMENT);
+        btnResetPan.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+        btnResetPan.addActionListener(e -> {
+            imgPan[0] = 0.0;
+            imgPan[1] = 0.0;
+            slImgZoom.setValue(100);
+            previewBox.repaint();
+        });
+        controls.add(btnResetPan);
+        controls.add(Box.createVerticalStrut(6));
+        JLabel tip = new JLabel("<html>Drag preview to move image · Scroll to zoom.<br/>Pick <b>Border Only</b> for hollow outline shapes.</html>");
         tip.setFont(StudioTheme.FONT_MICRO);
         tip.setForeground(StudioTheme.TEXT_MUTED);
         tip.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -4318,11 +4381,18 @@ public class StickerStudioApp extends JFrame {
             previewBox.repaint();
         };
 
-        cmbPhoto.addActionListener(e -> previewBox.repaint());
+        cmbPhoto.addActionListener(e -> {
+            imgPan[0] = 0.0;
+            imgPan[1] = 0.0;
+            slImgZoom.setValue(100);
+            previewBox.repaint();
+        });
         cmbShape.addActionListener(e -> syncPresetDims.run());
+        cmbFillMode.addActionListener(e -> previewBox.repaint());
         pickFillCol.addChangeListener(previewBox::repaint);
         pickBorderCol.addChangeListener(previewBox::repaint);
         slBorder.addChangeListener(e -> previewBox.repaint());
+        slImgZoom.addChangeListener(e -> previewBox.repaint());
         slWidthPct.addChangeListener(e -> previewBox.repaint());
         slHeightPct.addChangeListener(e -> previewBox.repaint());
         slCorner.addChangeListener(e -> previewBox.repaint());
