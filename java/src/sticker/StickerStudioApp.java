@@ -20,6 +20,41 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 public class StickerStudioApp extends JFrame {
+    static class TextSpec {
+        String text, fontFamily;
+        Color textColor, gradEndColor, outlineColor;
+        boolean gradient, bold, italic;
+        int fontSize, outlinePx;
+
+        TextSpec copy() {
+            TextSpec t = new TextSpec();
+            t.text = text; t.fontFamily = fontFamily;
+            t.textColor = textColor; t.gradEndColor = gradEndColor; t.outlineColor = outlineColor;
+            t.gradient = gradient; t.bold = bold; t.italic = italic;
+            t.fontSize = fontSize; t.outlinePx = outlinePx;
+            return t;
+        }
+    }
+
+    static class ShapeSpec {
+        String shapeKind;
+        int fillModeIdx, borderPx, zoomPct, wPct, hPct, cornerPct, sides, rotDeg;
+        double panX, panY;
+        Color fillColor, borderColor;
+        BufferedImage sourceImg; // original photo before cropping, or null for solid shape
+
+        ShapeSpec copy() {
+            ShapeSpec s = new ShapeSpec();
+            s.shapeKind = shapeKind; s.fillModeIdx = fillModeIdx;
+            s.borderPx = borderPx; s.zoomPct = zoomPct; s.wPct = wPct; s.hPct = hPct;
+            s.cornerPct = cornerPct; s.sides = sides; s.rotDeg = rotDeg;
+            s.panX = panX; s.panY = panY;
+            s.fillColor = fillColor; s.borderColor = borderColor;
+            s.sourceImg = sourceImg;
+            return s;
+        }
+    }
+
     static class PhotoItem {
         String name;
         BufferedImage originalImg;
@@ -30,6 +65,8 @@ public class StickerStudioApp extends JFrame {
         int rotationDeg = 0;
         boolean flipH = false;
         boolean flipV = false;
+        TextSpec textSpec;
+        ShapeSpec shapeSpec;
 
         PhotoItem copy() {
             PhotoItem c = new PhotoItem();
@@ -42,6 +79,8 @@ public class StickerStudioApp extends JFrame {
             c.rotationDeg = this.rotationDeg;
             c.flipH = this.flipH;
             c.flipV = this.flipV;
+            c.textSpec = this.textSpec != null ? this.textSpec.copy() : null;
+            c.shapeSpec = this.shapeSpec != null ? this.shapeSpec.copy() : null;
             return c;
         }
     }
@@ -79,6 +118,7 @@ public class StickerStudioApp extends JFrame {
 
     private List<StickerEngine.SheetPage> multiPages = new ArrayList<>();
     private List<StickerEngine.Item> lastTemplates = new ArrayList<>();
+    private List<Integer> lastItemToPhotoIdx = new ArrayList<>();
     private int currentPageIdx = 0;
     private List<StickerEngine.Placement> manualPlacements = new ArrayList<>();
     private BufferedImage sheetImg;
@@ -1680,6 +1720,13 @@ public class StickerStudioApp extends JFrame {
                 card.add(info, BorderLayout.CENTER);
                 card.addMouseListener(new MouseAdapter() {
                     @Override
+                    public void mouseClicked(MouseEvent e) {
+                        if (e.getClickCount() == 2 && (it.textSpec != null || it.shapeSpec != null)) {
+                            editPhotoItem(idx);
+                        }
+                    }
+
+                    @Override
                     public void mousePressed(MouseEvent e) {
                         if (SwingUtilities.isRightMouseButton(e))
                             showPhotoContextMenu(card, e.getX(), e.getY(), idx);
@@ -2039,6 +2086,17 @@ public class StickerStudioApp extends JFrame {
                 runProcessing();
             }
         });
+        if (it.textSpec != null || it.shapeSpec != null) {
+            String editLbl = it.textSpec != null ? "Edit Text Sticker…" : "Edit Custom Shape…";
+            JMenuItem editItem = new JMenuItem(editLbl, new VectorIcon(IconKind.SLIDERS, 14, StudioTheme.ACCENT_HOVER));
+            editItem.setFont(StudioTheme.FONT_SMALL_BOLD);
+            editItem.setForeground(StudioTheme.ACCENT_HOVER);
+            editItem.setBackground(StudioTheme.BG_CARD);
+            editItem.setBorder(new EmptyBorder(6, 10, 6, 14));
+            editItem.addActionListener(e -> editPhotoItem(idx));
+            menu.add(editItem);
+            menu.addSeparator();
+        }
         menu.add(dup);
         menu.add(rst);
         menu.addSeparator();
@@ -2285,7 +2343,9 @@ public class StickerStudioApp extends JFrame {
                     engine.dpi = dpi;
                     List<StickerEngine.Item> items = new ArrayList<>();
                     List<StickerEngine.Item> uniqueTemplates = new ArrayList<>();
-                    for (PhotoItem phItem : snapshot) {
+                    List<Integer> itemMap = new ArrayList<>();
+                    for (int phIdx = 0; phIdx < snapshot.size(); phIdx++) {
+                        PhotoItem phItem = snapshot.get(phIdx);
                         BufferedImage srcImg = phItem.rotationDeg == 0 ? phItem.img
                                 : engine.rotateImage(phItem.img, phItem.rotationDeg);
                         if (phItem.flipH || phItem.flipV)
@@ -2302,9 +2362,11 @@ public class StickerStudioApp extends JFrame {
                         uniqueTemplates.add(tpl);
                         for (int c = 0; c < phItem.copies; c++) {
                             items.add(tpl);
+                            itemMap.add(phIdx);
                         }
                     }
                     lastTemplates = uniqueTemplates;
+                    lastItemToPhotoIdx = itemMap;
                     if (items.isEmpty())
                         return null;
 
@@ -2313,7 +2375,7 @@ public class StickerStudioApp extends JFrame {
                             placements = new ArrayList<>();
                             for (int i = 0; i < items.size(); i++) {
                                 placements.add(new StickerEngine.Placement(items.get(i).img, items.get(i).polys,
-                                        manualPlacements.get(i).x, manualPlacements.get(i).y));
+                                        manualPlacements.get(i).x, manualPlacements.get(i).y, i));
                             }
                         } else {
                             placements = engine.computeAutoPlacements(items, preset, custom, spacing, margin,
@@ -4005,9 +4067,32 @@ public class StickerStudioApp extends JFrame {
         }
     }
 
-    // ── Text / Label Sticker Tool ────────────────────────────────────
+    private int resolvePhotoIdxFromPlacement(int sourceIdx) {
+        if (sourceIdx >= 0 && sourceIdx < lastItemToPhotoIdx.size()) {
+            int mapped = lastItemToPhotoIdx.get(sourceIdx);
+            if (mapped >= 0 && mapped < loadedPhotos.size()) return mapped;
+        }
+        return (sourceIdx >= 0 && sourceIdx < loadedPhotos.size()) ? sourceIdx : -1;
+    }
+
+    private void editPhotoItem(int idx) {
+        if (idx < 0 || idx >= loadedPhotos.size()) return;
+        PhotoItem it = loadedPhotos.get(idx);
+        if (it.textSpec != null) {
+            openTextStickerDialog(it);
+        } else if (it.shapeSpec != null) {
+            openShapeCropDialog(it);
+        }
+    }
+
+    // ── Text / Label Sticker Tool (New & Re-Editable) ────────────────
     private void openTextStickerDialog() {
-        JDialog dlg = new JDialog(this, "Create Text Sticker", true);
+        openTextStickerDialog(null);
+    }
+
+    private void openTextStickerDialog(PhotoItem editing) {
+        boolean isEdit = editing != null && editing.textSpec != null;
+        JDialog dlg = new JDialog(this, isEdit ? "Edit Text Sticker" : "Create Text Sticker", true);
         dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
         dlg.setLayout(new BorderLayout(0, 0));
         dlg.setSize(760, 480);
@@ -4017,12 +4102,12 @@ public class StickerStudioApp extends JFrame {
         hdr.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
                 new EmptyBorder(12, 18, 12, 18)));
-        JLabel t = new JLabel("Text / Label Sticker");
+        JLabel t = new JLabel(isEdit ? "Edit Text Sticker" : "Text / Label Sticker");
         t.setFont(StudioTheme.FONT_TITLE);
         t.setForeground(StudioTheme.TEXT_PRIMARY);
         hdr.add(t, BorderLayout.WEST);
 
-        JTextArea tfText = new JTextArea("YOUR TEXT", 3, 20);
+        JTextArea tfText = new JTextArea(isEdit ? editing.textSpec.text : "YOUR TEXT", 3, 20);
         tfText.setBackground(StudioTheme.BG_INPUT);
         tfText.setForeground(StudioTheme.TEXT_PRIMARY);
         tfText.setCaretColor(StudioTheme.ACCENT_HOVER);
@@ -4036,14 +4121,17 @@ public class StickerStudioApp extends JFrame {
         textScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, 74));
 
         JComboBox<String> cmbFont = StudioTheme.createFontComboBox();
-        ColorPickerField pickTextCol = new ColorPickerField(Color.WHITE);
-        ColorPickerField pickGradCol = new ColorPickerField(new Color(38, 128, 235));
-        StudioToggle chkGrad = new StudioToggle("Gradient text fill", false);
-        ColorPickerField pickOutCol = new ColorPickerField(Color.BLACK);
-        JSlider slSize = StudioTheme.createSlider(40, 220, 110);
-        JSlider slOutline = StudioTheme.createSlider(0, 24, 10);
-        StudioToggle chkBold = new StudioToggle("Bold", true);
-        StudioToggle chkItalic = new StudioToggle("Italic", false);
+        ColorPickerField pickTextCol = new ColorPickerField(isEdit && editing.textSpec.textColor != null ? editing.textSpec.textColor : Color.WHITE);
+        ColorPickerField pickGradCol = new ColorPickerField(isEdit && editing.textSpec.gradEndColor != null ? editing.textSpec.gradEndColor : new Color(38, 128, 235));
+        StudioToggle chkGrad = new StudioToggle("Gradient text fill", isEdit && editing.textSpec.gradient);
+        ColorPickerField pickOutCol = new ColorPickerField(isEdit && editing.textSpec.outlineColor != null ? editing.textSpec.outlineColor : Color.BLACK);
+        JSlider slSize = StudioTheme.createSlider(40, 220, isEdit ? editing.textSpec.fontSize : 110);
+        JSlider slOutline = StudioTheme.createSlider(0, 24, isEdit ? editing.textSpec.outlinePx : 10);
+        StudioToggle chkBold = new StudioToggle("Bold", isEdit ? editing.textSpec.bold : true);
+        StudioToggle chkItalic = new StudioToggle("Italic", isEdit && editing.textSpec.italic);
+        if (isEdit && editing.textSpec.fontFamily != null) {
+            cmbFont.setSelectedItem(editing.textSpec.fontFamily);
+        }
 
         java.util.function.Supplier<BufferedImage> renderText = () -> {
             String rawTxt = tfText.getText() == null || tfText.getText().isBlank() ? "TEXT" : tfText.getText();
@@ -4145,21 +4233,47 @@ public class StickerStudioApp extends JFrame {
         foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER));
         StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
         cancel.addActionListener(e -> dlg.dispose());
-        StudioButton add = new StudioButton("Add to Sheet", IconKind.PLUS, ButtonVariant.PRIMARY);
+        StudioButton add = new StudioButton(isEdit ? "Save Changes" : "Add to Sheet", IconKind.PLUS, ButtonVariant.PRIMARY);
         add.addActionListener(e -> {
             pushUndo();
             BufferedImage created = renderText.get();
-            PhotoItem item = new PhotoItem();
+            TextSpec spec = new TextSpec();
+            spec.text = tfText.getText();
+            spec.fontFamily = (String) cmbFont.getSelectedItem();
+            spec.textColor = pickTextCol.getColor();
+            spec.gradEndColor = pickGradCol.getColor();
+            spec.gradient = chkGrad.isSelected();
+            spec.outlineColor = pickOutCol.getColor();
+            spec.fontSize = slSize.getValue();
+            spec.outlinePx = slOutline.getValue();
+            spec.bold = chkBold.isSelected();
+            spec.italic = chkItalic.isSelected();
+
             String nm = tfText.getText().trim();
-            item.name = (nm.isEmpty() ? "Text" : nm.substring(0, Math.min(18, nm.length()))) + ".png";
-            item.originalImg = created;
-            item.img = created;
-            loadedPhotos.add(item);
-            markDirty();
-            manualPlacements.clear();
-            renderPhotosList();
-            runProcessing();
-            setStatus("Added text sticker: " + item.name, StudioTheme.SUCCESS);
+            String fileName = (nm.isEmpty() ? "Text" : nm.substring(0, Math.min(18, nm.length()))) + ".png";
+            if (isEdit) {
+                editing.name = fileName;
+                editing.originalImg = created;
+                editing.img = created;
+                editing.textSpec = spec;
+                markDirty();
+                manualPlacements.clear();
+                renderPhotosList();
+                runProcessing();
+                setStatus("Updated text sticker: " + editing.name, StudioTheme.SUCCESS);
+            } else {
+                PhotoItem item = new PhotoItem();
+                item.name = fileName;
+                item.originalImg = created;
+                item.img = created;
+                item.textSpec = spec;
+                loadedPhotos.add(item);
+                markDirty();
+                manualPlacements.clear();
+                renderPhotosList();
+                runProcessing();
+                setStatus("Added text sticker: " + item.name, StudioTheme.SUCCESS);
+            }
             dlg.dispose();
         });
         foot.add(cancel);
@@ -4175,7 +4289,13 @@ public class StickerStudioApp extends JFrame {
 
     // ── Custom Shape Studio (Rectangle, Square, Circle, Triangle, Custom) ─
     private void openShapeCropDialog() {
-        JDialog dlg = new JDialog(this, "Custom Shape Studio", true);
+        openShapeCropDialog(null);
+    }
+
+    private void openShapeCropDialog(PhotoItem editing) {
+        boolean isEdit = editing != null && editing.shapeSpec != null;
+        ShapeSpec initSpec = isEdit ? editing.shapeSpec : null;
+        JDialog dlg = new JDialog(this, isEdit ? "Edit Custom Shape" : "Custom Shape Studio", true);
         dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
         dlg.setLayout(new BorderLayout(0, 0));
         dlg.setSize(820, 560);
@@ -4185,14 +4305,22 @@ public class StickerStudioApp extends JFrame {
         hdr.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
                 new EmptyBorder(12, 18, 12, 18)));
-        JLabel t = new JLabel("Custom Shape Studio");
+        JLabel t = new JLabel(isEdit ? "Edit Custom Shape" : "Custom Shape Studio");
         t.setFont(StudioTheme.FONT_TITLE);
         t.setForeground(StudioTheme.TEXT_PRIMARY);
 
         List<String> photoOptions = new ArrayList<>();
         photoOptions.add("(Solid Shape Sticker)");
-        for (PhotoItem pi : loadedPhotos) photoOptions.add(pi.name);
-        String defaultPhoto = loadedPhotos.isEmpty() ? "(Solid Shape Sticker)" : loadedPhotos.get(0).name;
+        final boolean hasOriginalEditSrc = isEdit && initSpec.sourceImg != null;
+        if (hasOriginalEditSrc) {
+            photoOptions.add("(Current Shape Photo)");
+        }
+        for (PhotoItem pi : loadedPhotos) {
+            if (pi != editing) photoOptions.add(pi.name);
+        }
+        String defaultPhoto = hasOriginalEditSrc
+                ? "(Current Shape Photo)"
+                : ((isEdit || loadedPhotos.isEmpty()) ? "(Solid Shape Sticker)" : loadedPhotos.get(0).name);
         JComboBox<String> cmbPhoto = StudioTheme.createComboBox(
                 photoOptions.toArray(new String[0]), defaultPhoto);
         cmbPhoto.setPreferredSize(new Dimension(210, 28));
@@ -4204,22 +4332,37 @@ public class StickerStudioApp extends JFrame {
                 "Triangle", "Diamond", "Pentagon", "Hexagon", "Octagon",
                 "Star", "Heart", "Custom Polygon"
         };
-        JComboBox<String> cmbShape = StudioTheme.createComboBox(shapes, "Rectangle");
-        ColorPickerField pickFillCol = new ColorPickerField(StudioTheme.ACCENT);
-        ColorPickerField pickBorderCol = new ColorPickerField(Color.WHITE);
-        JSlider slBorder = StudioTheme.createSlider(0, 24, 8);
-        JSlider slWidthPct = StudioTheme.createSlider(35, 100, 100);
-        JSlider slHeightPct = StudioTheme.createSlider(35, 100, 68);
-        JSlider slCorner = StudioTheme.createSlider(0, 50, 12);
-        JSlider slSides = StudioTheme.createSlider(3, 12, 5);
-        JSlider slRotate = StudioTheme.createSlider(0, 360, 0);
-        JSlider slImgZoom = StudioTheme.createSlider(50, 250, 100);
+        JComboBox<String> cmbShape = StudioTheme.createComboBox(shapes,
+                isEdit && initSpec.shapeKind != null ? initSpec.shapeKind : "Rectangle");
+        ColorPickerField pickFillCol = new ColorPickerField(
+                isEdit && initSpec.fillColor != null ? initSpec.fillColor : StudioTheme.ACCENT);
+        ColorPickerField pickBorderCol = new ColorPickerField(
+                isEdit && initSpec.borderColor != null ? initSpec.borderColor : Color.WHITE);
+        JSlider slBorder = StudioTheme.createSlider(0, 24, isEdit ? initSpec.borderPx : 8);
+        JSlider slWidthPct = StudioTheme.createSlider(35, 100, isEdit ? initSpec.wPct : 100);
+        JSlider slHeightPct = StudioTheme.createSlider(35, 100, isEdit ? initSpec.hPct : 68);
+        JSlider slCorner = StudioTheme.createSlider(0, 50, isEdit ? initSpec.cornerPct : 12);
+        JSlider slSides = StudioTheme.createSlider(3, 12, isEdit ? initSpec.sides : 5);
+        JSlider slRotate = StudioTheme.createSlider(0, 360, isEdit ? initSpec.rotDeg : 0);
+        JSlider slImgZoom = StudioTheme.createSlider(50, 250, isEdit ? initSpec.zoomPct : 100);
 
         String[] fillModes = { "Whole Shape (Filled)", "Border Only (Outline)", "Photo Only (No Fill)" };
-        JComboBox<String> cmbFillMode = StudioTheme.createComboBox(fillModes, "Whole Shape (Filled)");
+        JComboBox<String> cmbFillMode = StudioTheme.createComboBox(fillModes,
+                isEdit && initSpec.fillModeIdx >= 0 && initSpec.fillModeIdx < fillModes.length
+                        ? fillModes[initSpec.fillModeIdx] : "Whole Shape (Filled)");
 
         // Normalized pan offsets (-1.0 .. +1.0) so preview drag maps 1:1 to full-res export
-        final double[] imgPan = { 0.0, 0.0 };
+        final double[] imgPan = { isEdit ? initSpec.panX : 0.0, isEdit ? initSpec.panY : 0.0 };
+
+        java.util.function.Supplier<BufferedImage> resolveFullSrc = () -> {
+            String sel = String.valueOf(cmbPhoto.getSelectedItem());
+            if ("(Solid Shape Sticker)".equals(sel)) return null;
+            if ("(Current Shape Photo)".equals(sel) && hasOriginalEditSrc) return initSpec.sourceImg;
+            for (PhotoItem pi : loadedPhotos) {
+                if (pi != editing && pi.name.equals(sel)) return pi.img;
+            }
+            return null;
+        };
 
         java.util.function.Function<BufferedImage, BufferedImage> renderShapeImg = src -> {
             int base = (src != null) ? Math.max(240, Math.min(src.getWidth(), src.getHeight())) : 520;
@@ -4282,10 +4425,8 @@ public class StickerStudioApp extends JFrame {
         };
 
         JPanel previewBox = createPreviewBox("LIVE PREVIEW · DRAG TO MOVE IMAGE", () -> {
-            int pIdx = cmbPhoto.getSelectedIndex();
-            BufferedImage src = (pIdx > 0 && pIdx - 1 < loadedPhotos.size())
-                    ? scaleForPreview(loadedPhotos.get(pIdx - 1).img, 360)
-                    : null;
+            BufferedImage raw = resolveFullSrc.get();
+            BufferedImage src = raw != null ? scaleForPreview(raw, 360) : null;
             return renderShapeImg.apply(src);
         });
         previewBox.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
@@ -4466,30 +4607,78 @@ public class StickerStudioApp extends JFrame {
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
         foot.setBackground(StudioTheme.BG_SHELL);
         foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER));
+        java.util.function.Function<BufferedImage, ShapeSpec> buildShapeSpec = srcImg -> {
+            ShapeSpec sp = new ShapeSpec();
+            sp.shapeKind = String.valueOf(cmbShape.getSelectedItem());
+            sp.fillModeIdx = cmbFillMode.getSelectedIndex();
+            sp.fillColor = pickFillCol.getColor();
+            sp.borderColor = pickBorderCol.getColor();
+            sp.borderPx = slBorder.getValue();
+            sp.zoomPct = slImgZoom.getValue();
+            sp.wPct = slWidthPct.getValue();
+            sp.hPct = slHeightPct.getValue();
+            sp.cornerPct = slCorner.getValue();
+            sp.sides = slSides.getValue();
+            sp.rotDeg = slRotate.getValue();
+            sp.panX = imgPan[0];
+            sp.panY = imgPan[1];
+            sp.sourceImg = srcImg;
+            return sp;
+        };
+
         StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
         cancel.addActionListener(e -> dlg.dispose());
-        StudioButton addNew = new StudioButton("Add as New Sticker", IconKind.PLUS, ButtonVariant.PRIMARY);
+        StudioButton addNew = new StudioButton(isEdit ? "Save Changes" : "Add as New Sticker", IconKind.PLUS, ButtonVariant.PRIMARY);
         addNew.addActionListener(e -> {
-            int pIdx = cmbPhoto.getSelectedIndex();
-            BufferedImage src = (pIdx > 0 && pIdx - 1 < loadedPhotos.size())
-                    ? loadedPhotos.get(pIdx - 1).img : null;
+            BufferedImage src = resolveFullSrc.get();
             BufferedImage out = renderShapeImg.apply(src);
+            ShapeSpec spec = buildShapeSpec.apply(src);
             String slug = String.valueOf(cmbShape.getSelectedItem()).toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "_");
-            addGeneratedPhoto("shape_" + slug + ".png", out);
-            setStatus("Added custom " + cmbShape.getSelectedItem() + " sticker", StudioTheme.SUCCESS);
+            if (isEdit) {
+                pushUndo();
+                editing.name = "shape_" + slug + ".png";
+                editing.originalImg = out;
+                editing.img = out;
+                editing.shapeSpec = spec;
+                markDirty();
+                manualPlacements.clear();
+                renderPhotosList();
+                runProcessing();
+                setStatus("Updated " + cmbShape.getSelectedItem() + " sticker", StudioTheme.SUCCESS);
+            } else {
+                pushUndo();
+                PhotoItem item = new PhotoItem();
+                item.name = "shape_" + slug + ".png";
+                item.originalImg = out;
+                item.img = out;
+                item.shapeSpec = spec;
+                loadedPhotos.add(item);
+                markDirty();
+                manualPlacements.clear();
+                renderPhotosList();
+                runProcessing();
+                setStatus("Added custom " + cmbShape.getSelectedItem() + " sticker", StudioTheme.SUCCESS);
+            }
             dlg.dispose();
         });
         StudioButton apply = new StudioButton("Crop Selected Photo", IconKind.FILL, ButtonVariant.SECONDARY);
+        apply.setVisible(!isEdit);
         apply.addActionListener(e -> {
-            int pIdx = cmbPhoto.getSelectedIndex();
-            if (pIdx <= 0 || pIdx - 1 >= loadedPhotos.size()) {
+            String sel = String.valueOf(cmbPhoto.getSelectedItem());
+            PhotoItem target = null;
+            for (PhotoItem pi : loadedPhotos) {
+                if (pi != editing && pi.name.equals(sel)) { target = pi; break; }
+            }
+            if (target == null) {
                 JOptionPane.showMessageDialog(dlg, "Select a loaded photo at the top to crop, or click 'Add as New Sticker'.",
                         "No Photo Selected", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             pushUndo();
-            PhotoItem target = loadedPhotos.get(pIdx - 1);
-            target.img = renderShapeImg.apply(target.img);
+            BufferedImage origSrc = target.shapeSpec != null && target.shapeSpec.sourceImg != null
+                    ? target.shapeSpec.sourceImg : target.img;
+            target.img = renderShapeImg.apply(origSrc);
+            target.shapeSpec = buildShapeSpec.apply(origSrc);
             markDirty();
             manualPlacements.clear();
             renderPhotosList();
@@ -5953,6 +6142,26 @@ public class StickerStudioApp extends JFrame {
                         Rectangle dz = dropZoneBounds();
                         if (dz.contains(e.getPoint()))
                             openFiles();
+                        return;
+                    }
+                    if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
+                        List<StickerEngine.Placement> list = currentPagePlacements();
+                        double sx = (e.getX() - originX()) / canvasScale;
+                        double sy = (e.getY() - originY()) / canvasScale;
+                        for (int i = list.size() - 1; i >= 0; i--) {
+                            StickerEngine.Placement p = list.get(i);
+                            if (sx >= p.x && sx <= p.x + p.img.getWidth() && sy >= p.y
+                                    && sy <= p.y + p.img.getHeight()) {
+                                int photoIdx = resolvePhotoIdxFromPlacement(p.sourceIdx);
+                                if (photoIdx >= 0) {
+                                    PhotoItem pi = loadedPhotos.get(photoIdx);
+                                    if (pi.textSpec != null || pi.shapeSpec != null) {
+                                        editPhotoItem(photoIdx);
+                                    }
+                                }
+                                break;
+                            }
+                        }
                     }
                 }
 
@@ -6173,6 +6382,18 @@ public class StickerStudioApp extends JFrame {
             JPopupMenu menu = new JPopupMenu();
             menu.setBackground(StudioTheme.BG_CARD);
             menu.setBorder(BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1));
+            List<StickerEngine.Placement> list = currentPagePlacements();
+            if (selectedStickerIdx >= 0 && selectedStickerIdx < list.size()) {
+                int photoIdx = resolvePhotoIdxFromPlacement(list.get(selectedStickerIdx).sourceIdx);
+                if (photoIdx >= 0) {
+                    PhotoItem pi = loadedPhotos.get(photoIdx);
+                    if (pi.textSpec != null || pi.shapeSpec != null) {
+                        String lbl = pi.textSpec != null ? "Edit Text Sticker…" : "Edit Custom Shape…";
+                        menu.add(styledMenuItem(lbl, IconKind.SLIDERS, e -> editPhotoItem(photoIdx)));
+                        menu.addSeparator();
+                    }
+                }
+            }
             menu.add(styledMenuItem("Flip Horizontally (F)", IconKind.FLIP_H, e -> flipSelectedSticker(true, false)));
             menu.add(styledMenuItem("Flip Vertically (V)", IconKind.FLIP_V, e -> flipSelectedSticker(false, true)));
             menu.add(styledMenuItem("Rotate 90° (R)", IconKind.ROTATE, e -> rotateSelectedSticker()));
