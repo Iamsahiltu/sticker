@@ -19,7 +19,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-@SuppressWarnings("serial")
 public class StickerStudioApp extends JFrame {
     static class PhotoItem {
         String name;
@@ -4567,10 +4566,6 @@ public class StickerStudioApp extends JFrame {
         return p;
     }
 
-    private java.awt.Shape buildStickerShape(String name, double x, double y, double s) {
-        return buildCustomStickerShape(name, x, y, s, s, 0.24, 5);
-    }
-
     // ── Sheet Cost & Profit Calculator ───────────────────────────────
     private void openCostCalculator() {
         int totalStickers = Math.max(1, multiPages != null && !multiPages.isEmpty()
@@ -5891,7 +5886,6 @@ public class StickerStudioApp extends JFrame {
     }
 
     // ── Studio Canvas with Dot Grid, Drop Shadow & Empty Dropzone ────
-    @SuppressWarnings("serial")
     class CanvasPanel extends JPanel {
         private int dragIdx = -1;
         private int resizeIdx = -1;

@@ -360,7 +360,6 @@ public final class StudioTheme {
     // ── StudioButton ─────────────────────────────────────────────────
     public enum ButtonVariant { PRIMARY, SECONDARY, GHOST, DANGER, SUCCESS, WARNING, ACCENT_SOFT }
 
-    @SuppressWarnings("serial")
     public static class StudioButton extends JButton {
         private ButtonVariant variant;
         private boolean hovered = false;
@@ -462,7 +461,6 @@ public final class StudioTheme {
     }
 
     // ── StudioBadge ──────────────────────────────────────────────────
-    @SuppressWarnings("serial")
     public static class StudioBadge extends JLabel {
         private Color bg;
         private Color borderColor;
@@ -500,7 +498,6 @@ public final class StudioTheme {
     }
 
     // ── StudioCard ───────────────────────────────────────────────────
-    @SuppressWarnings("serial")
     public static class StudioCard extends JPanel {
         private final int radius;
         private Color fill = BG_CARD;
@@ -534,7 +531,6 @@ public final class StudioTheme {
     }
 
     // ── StudioToggle (replaces ugly JCheckBox) ───────────────────────
-    @SuppressWarnings("serial")
     public static class StudioToggle extends JCheckBox {
         public StudioToggle(String text, boolean selected) {
             super(text, selected);
@@ -702,7 +698,6 @@ public final class StudioTheme {
     }
 
     // ── StudioSegmentedControl ───────────────────────────────────────
-    @SuppressWarnings("serial")
     public static class StudioSegmentedControl extends JPanel {
         private final String[] labels;
         private int selectedIndex = 0;
@@ -772,7 +767,6 @@ public final class StudioTheme {
     }
 
     // ── CollapsibleSection ───────────────────────────────────────────
-    @SuppressWarnings("serial")
     public static class CollapsibleSection extends JPanel {
         private boolean expanded;
         private final JPanel body;
@@ -976,7 +970,6 @@ public final class StudioTheme {
     }
 
     // ── StudioColorPicker (Swatch + Editable HEX + Palette Popup) ────
-    @SuppressWarnings("serial")
     public static class ColorPickerField extends JPanel {
         private static final Color[] PALETTE = {
                 new Color(0, 0, 0), new Color(64, 64, 64), new Color(128, 128, 128), new Color(192, 192, 192), new Color(255, 255, 255), new Color(254, 243, 199),

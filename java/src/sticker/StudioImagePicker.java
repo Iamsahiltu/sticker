@@ -23,7 +23,6 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Features: real image thumbnail grid, list view, live search, format filter,
  * quick-access sidebar, right-hand preview pane, multi-select, and async thumbnails.
  */
-@SuppressWarnings("serial")
 public class StudioImagePicker extends JDialog {
     private static final Set<String> IMG_EXTS = Set.of("png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff");
     private static File lastDir = new File(".");
@@ -971,7 +970,6 @@ public class StudioImagePicker extends JDialog {
     /**
      * Simple wrapping FlowLayout that reports proper preferred height inside JScrollPane.
      */
-    @SuppressWarnings("serial")
     private static class WrapLayout extends FlowLayout {
         WrapLayout(int align, int hgap, int vgap) { super(align, hgap, vgap); }
         @Override public Dimension preferredLayoutSize(Container target) {
