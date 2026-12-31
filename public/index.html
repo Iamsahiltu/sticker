@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sticker Studio Pro v2.0 — Die-Cut Contour &amp; Plotter Sheet Generator</title>
-  <meta name="description" content="Generate print-and-cut sticker sheets, die-cut contour lines, gradient text labels, QR stickers, and vector PDF/SVG/DXF exports. View live output samples." />
-  <meta property="og:title" content="Sticker Studio Pro v2.0 — Die-Cut Contour &amp; Plotter Sheet Generator" />
+  <title>Sticker Studio Pro v2.4 — Die-Cut Contour &amp; Plotter Sheet Generator</title>
+  <meta name="description" content="Generate print-and-cut sticker sheets, die-cut contour lines, custom shapes, logo badges, barcodes, QR stickers, and vector PDF/SVG/DXF exports. View live output samples." />
+  <meta property="og:title" content="Sticker Studio Pro v2.4 — Die-Cut Contour &amp; Plotter Sheet Generator" />
   <meta property="og:description" content="Pure Java desktop app for die-cut sticker sheets, registration marks, and plotter-ready PDF, SVG &amp; DXF exports." />
   <meta property="og:image" content="./samples/diecut-mixed-sheet.webp?v=2.3" />
   <link rel="icon" type="image/png" href="./app_icon.png" />
@@ -17,7 +17,7 @@
       <a class="brand" href="#">
         <img src="./app_icon.png" alt="Sticker Studio Pro logo" />
         <span>Sticker Studio Pro</span>
-        <span class="badge">v2.0</span>
+        <span class="badge">v2.4</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#samples">Samples</a>
@@ -46,7 +46,7 @@
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">
-            Download v2.0 Release
+            Download v2.4 Release
           </a>
           <a class="btn btn-secondary" href="#samples">
             View Output Samples
@@ -324,40 +324,117 @@
     <section id="features" class="features-section">
       <div class="section-head">
         <div>
-          <div class="section-kicker">Everything Built In</div>
-          <h2>Designed for Print Shops &amp; Makers</h2>
+          <div class="section-kicker">Everything Built In &middot; v2.4</div>
+          <h2>Features &amp; Tools</h2>
+          <p class="section-sub">
+            Click <strong>Read more</strong> on any feature to see exactly how it works inside Sticker Studio Pro.
+          </p>
         </div>
       </div>
       <div class="grid">
+        <!-- Category 1 -->
         <div class="card">
-          <h3>UI &amp; Precision Canvas</h3>
-          <ul>
-            <li>Neutral graphite pro theme &amp; crisp vector icons</li>
-            <li>Dark Studio Image Picker with async thumbnails</li>
-            <li>Live mm rulers &amp; print-safe margin guide</li>
-            <li>Vinyl finish preview (Matte, Glossy, Holographic)</li>
-            <li>Zoom-to-cursor &amp; Layers X/Y/W/H inspector</li>
-          </ul>
+          <h3>Canvas, Layout &amp; Picker</h3>
+          <div class="feature-list">
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Auto-Packing &amp; Safe Border Gap</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Automatically packs mixed-size stickers across multiple sheets (A4, A3, 12×18", Letter, or Custom mm) with smart rotation, optical corner registration marks, and a guaranteed ≥ 2 mm gap inside the dashed safe-margin border.</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Detailed Dark Image Picker</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Fast virtual-thread thumbnail browser with Quick Access (including OneDrive Desktop/Pictures), dead system-folder filtering, live search, format filters, sorting (Name, Newest, Size, Type), folder item counts, and a 300 DPI print-size metadata card.</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Sheet Presets &amp; Templates</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Apply 6 built-in print-shop presets (e.g., 12×18 Glossy Die-Cut, A4 Holographic Badges) in one click—updating size, DPI, spacing, margin, offset, registration marks, and finish—or save your own reusable custom presets.</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Vinyl Finish &amp; Precision Rulers</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Preview sheets in Normal, Matte, Glossy, or Holographic finish with live millimeter rulers, zoom-to-cursor, snap-to-guide alignment, drag-to-resize corner handles, and an exact Layers X/Y/W/H inspector.</p>
+            </details>
+          </div>
         </div>
+
+        <!-- Category 2 -->
         <div class="card">
-          <h3>Creative &amp; Sticker Tools</h3>
-          <ul>
-            <li>Background Remover &amp; Enhancer FX Studios</li>
-            <li>Multi-line gradient text with all system fonts</li>
-            <li>Live Windows font auto-loader &amp; notifications</li>
-            <li>24-color palette &amp; editable #HEX code picker</li>
-            <li>Scannable QR Codes (tel:, SMS, WhatsApp, Wi-Fi)</li>
-          </ul>
+          <h3>Creative Studios &amp; Import</h3>
+          <div class="feature-list">
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Custom Shape Studio (13 Shapes)</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Create blank solid-color stickers or crop photos into Circle, Oval, Square, Rectangle, Rounded Rectangle, Triangle, Diamond, Pentagon, Hexagon, Octagon, Star, Heart, or Custom Polygon—with live Width/Height ratio, Corner Radius, Sides/Points, Rotation, Fill, and Border controls.</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Custom Logo / Circle Badge Studio</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Build circular stamp and brand badges with top &amp; bottom curved arc text centered cleanly inside the ring band, any system font, #HEX colors, and a center logo/image with automatic transparent padding trim and 40–220% scale.</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Import URL, Pinterest &amp; Ctrl+V</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Import directly from any image URL or public Pinterest pin link (pinterest.com/pin/… or pin.it/…), or copy any picture in Google Photos, Pinterest, or Chrome and press Ctrl+V to paste straight onto your sticker sheet.</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">BG Remover, FX &amp; Gradient Text</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Live Before/After Background Remover with tolerance and feathering, Enhancer FX presets (Auto HD, Vivid Pop, Crisp Lineart, Sticker Glow), multi-line gradient text labels using all Windows fonts, and a 24-color palette with editable #HEX picker.</p>
+            </details>
+          </div>
         </div>
+
+        <!-- Category 3 -->
         <div class="card">
-          <h3>Exports &amp; Security</h3>
-          <ul>
-            <li>Print &amp; Cut PDF, Cutlines PDF, Artwork PDF</li>
-            <li>Vector SVG &amp; Dual-Layer KissCut / DieCut SVG</li>
-            <li>AutoCAD DXF, PNG, JPG, BMP, ZIP &amp; Job Ticket</li>
-            <li>AES-256-GCM + PBKDF2 encrypted local storage</li>
-            <li>Unique machine-bound keys &amp; SHA-256 integrity</li>
-          </ul>
+          <h3>QR, Barcodes, Export &amp; Security</h3>
+          <div class="feature-list">
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">QR Image + Text + Sharing</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Generate scannable QR stickers for Image Links, Website URLs, tel:, SMS, WhatsApp, Email, and Wi-Fi with both a center logo image and caption text. Includes one-click Host on Wi-Fi (built-in local viewer) and Upload Online (public permanent link).</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Code 39 Barcode Sticker Studio</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>ISO/IEC 16388 compliant Code 39 barcodes supporting all 44 characters (including $, /, +, %) with 12× symmetrical quiet zones, pixel-sharp non-anti-aliased bars, adjustable bar height, optional caption, and live scannable preview.</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Auto-Preflight &amp; Vector Exports</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Automatic preflight check before DXF, SVG, and PDF export warns about low DPI, out-of-bounds cutlines, margin intrusions, or overlaps. Exports Print &amp; Cut PDF, Artwork PDF, Cutlines PDF, Dual-Layer KissCut/DieCut SVG, AutoCAD DXF, PNG, JPG, BMP, ZIP, and Job Tickets.</p>
+            </details>
+            <details class="feature-item">
+              <summary>
+                <span class="feature-title">Auto-Updater &amp; AES-256 Security</span>
+                <span class="read-more">Read more</span>
+              </summary>
+              <p>Silent GitHub Releases updater displays a short release description with a one-click Update Now button and SHA-256 verification. Projects (.ssp) and licenses use AES-256-GCM + PBKDF2 encryption, machine-bound keys, and magic-byte image validation.</p>
+            </details>
+          </div>
         </div>
       </div>
     </section>
@@ -381,7 +458,7 @@ cd sticker
   </main>
 
   <footer>
-    Sticker Studio Pro v2.0 &middot; <a href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">github.com/Iamsahiltu/sticker</a>
+    Sticker Studio Pro v2.4 &middot; <a href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">github.com/Iamsahiltu/sticker</a>
   </footer>
 
   <!-- Native Dialog Lightbox -->
