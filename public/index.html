@@ -6,13 +6,13 @@
   <title>Sticker Studio Pro v2.7 — Die-Cut Sticker &amp; CMYK Studio</title>
   <meta name="description" content="Design print-and-cut sticker sheets, custom shapes, QR badges, and plotter PDF, SVG &amp; DXF files in pure Java. Explore live output samples and download free ✓" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Sticker Studio Pro v2.6 — Die-Cut Sticker &amp; Plotter Studio" />
+  <meta property="og:title" content="Sticker Studio Pro v2.7 — Die-Cut Sticker &amp; CMYK Studio" />
   <meta property="og:description" content="Print-shop studio for die-cut sticker contours, re-editable shapes &amp; typography, QR image links, and vector PDF/SVG/DXF output." />
   <meta property="og:image" content="./samples/diecut-mixed-sheet.webp?v=2.3" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#f7f6f2" />
   <link rel="icon" type="image/png" href="./app_icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=3.0" />
+  <link rel="stylesheet" href="./styles.css?v=3.1" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -670,6 +670,10 @@
           <details class="bento-details">
             <summary><span class="faq-q">Can I edit text or shape stickers after placing them?</span><span class="more-label">Read more</span></summary>
             <p>Yes! In v2.6.0+, double-click or right-click any added text or shape sticker on the canvas or sidebar list to open its studio with all previous settings intact.</p>
+          </details>
+          <details class="bento-details">
+            <summary><span class="faq-q">How does v2.7.0 convert RGB artwork to DeviceCMYK PDF?</span><span class="more-label">Read more</span></summary>
+            <p><code>StickerEngine.rgbToCmyk</code> preserves exact RGB chromatic ratios while isolating pure black onto K-only ink (<code>0/0/0/100%</code>) and pure white to zero ink, then writes 32-bit <code>/DeviceCMYK</code> images with vector <code>/Separation /CutContour</code> spot magenta strokes. Hyper-neon RGB tones naturally appear softer in reflected CMYK vinyl ink.</p>
           </details>
         </div>
       </div>
