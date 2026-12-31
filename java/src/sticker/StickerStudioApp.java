@@ -4103,93 +4103,189 @@ public class StickerStudioApp extends JFrame {
         dlg.setVisible(true);
     }
 
-    // ── Shape Crop Tool (Circle, Rounded Rect, Heart, Star, Hexagon) ─
+    // ── Custom Shape Studio (Rectangle, Square, Circle, Triangle, Custom) ─
     private void openShapeCropDialog() {
-        if (loadedPhotos.isEmpty()) {
-            setStatus("Add a photo first before cropping to a shape", StudioTheme.CYAN);
-            return;
-        }
-        JDialog dlg = new JDialog(this, "Shape Crop Studio", true);
+        JDialog dlg = new JDialog(this, "Custom Shape Studio", true);
         dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
         dlg.setLayout(new BorderLayout(0, 0));
-        dlg.setSize(760, 480);
+        dlg.setSize(820, 560);
 
         JPanel hdr = new JPanel(new BorderLayout());
         hdr.setBackground(StudioTheme.BG_SHELL);
         hdr.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
                 new EmptyBorder(12, 18, 12, 18)));
-        JLabel t = new JLabel("Shape Crop Studio");
+        JLabel t = new JLabel("Custom Shape Studio");
         t.setFont(StudioTheme.FONT_TITLE);
         t.setForeground(StudioTheme.TEXT_PRIMARY);
-        String[] names = loadedPhotos.stream().map(p -> p.name).toArray(String[]::new);
-        JComboBox<String> cmbPhoto = StudioTheme.createComboBox(names, names[0]);
-        cmbPhoto.setPreferredSize(new Dimension(190, 28));
+
+        List<String> photoOptions = new ArrayList<>();
+        photoOptions.add("(Solid Shape Sticker)");
+        for (PhotoItem pi : loadedPhotos) photoOptions.add(pi.name);
+        String defaultPhoto = loadedPhotos.isEmpty() ? "(Solid Shape Sticker)" : loadedPhotos.get(0).name;
+        JComboBox<String> cmbPhoto = StudioTheme.createComboBox(
+                photoOptions.toArray(new String[0]), defaultPhoto);
+        cmbPhoto.setPreferredSize(new Dimension(210, 28));
         hdr.add(t, BorderLayout.WEST);
         hdr.add(cmbPhoto, BorderLayout.EAST);
 
-        String[] shapes = { "Circle", "Rounded Square", "Star (5-pt)", "Heart", "Hexagon" };
-        JComboBox<String> cmbShape = StudioTheme.createComboBox(shapes, "Circle");
+        String[] shapes = {
+                "Circle", "Oval", "Square", "Rectangle", "Rounded Rectangle",
+                "Triangle", "Diamond", "Pentagon", "Hexagon", "Octagon",
+                "Star", "Heart", "Custom Polygon"
+        };
+        JComboBox<String> cmbShape = StudioTheme.createComboBox(shapes, "Rectangle");
+        ColorPickerField pickFillCol = new ColorPickerField(StudioTheme.ACCENT);
         ColorPickerField pickBorderCol = new ColorPickerField(Color.WHITE);
         JSlider slBorder = StudioTheme.createSlider(0, 24, 8);
+        JSlider slWidthPct = StudioTheme.createSlider(35, 100, 100);
+        JSlider slHeightPct = StudioTheme.createSlider(35, 100, 68);
+        JSlider slCorner = StudioTheme.createSlider(0, 50, 12);
+        JSlider slSides = StudioTheme.createSlider(3, 12, 5);
+        JSlider slRotate = StudioTheme.createSlider(0, 360, 0);
 
-        java.util.function.Function<BufferedImage, BufferedImage> applyShape = src -> {
-            int s = Math.min(src.getWidth(), src.getHeight());
-            int ox = (src.getWidth() - s) / 2, oy = (src.getHeight() - s) / 2;
-            int pad = slBorder.getValue() + 4;
-            int outS = s + pad * 2;
-            BufferedImage out = new BufferedImage(outS, outS, BufferedImage.TYPE_INT_ARGB);
+        java.util.function.Function<BufferedImage, BufferedImage> renderShapeImg = src -> {
+            int base = (src != null) ? Math.max(240, Math.min(src.getWidth(), src.getHeight())) : 520;
+            int bw = slBorder.getValue();
+            int pad = bw + 8;
+            double sw = base * (slWidthPct.getValue() / 100.0);
+            double sh = base * (slHeightPct.getValue() / 100.0);
+            String kind = String.valueOf(cmbShape.getSelectedItem());
+            if ("Square".equals(kind) || "Circle".equals(kind)) {
+                double m = Math.min(sw, sh);
+                sw = m;
+                sh = m;
+            }
+            java.awt.Shape rawSh = buildCustomStickerShape(kind, 0, 0, sw, sh,
+                    slCorner.getValue() / 100.0, slSides.getValue());
+            double rotRad = Math.toRadians(slRotate.getValue());
+            java.awt.geom.AffineTransform tx = java.awt.geom.AffineTransform.getRotateInstance(rotRad, sw / 2.0, sh / 2.0);
+            java.awt.Shape rotSh = tx.createTransformedShape(rawSh);
+            java.awt.geom.Rectangle2D bb = rotSh.getBounds2D();
+            java.awt.Shape finalSh = java.awt.geom.AffineTransform
+                    .getTranslateInstance(pad - bb.getX(), pad - bb.getY())
+                    .createTransformedShape(rotSh);
+
+            int outW = Math.max(40, (int) Math.ceil(bb.getWidth() + pad * 2));
+            int outH = Math.max(40, (int) Math.ceil(bb.getHeight() + pad * 2));
+            BufferedImage out = new BufferedImage(outW, outH, BufferedImage.TYPE_INT_ARGB);
             Graphics2D g2 = out.createGraphics();
             StudioTheme.enableAA(g2);
-            java.awt.Shape sh = buildStickerShape((String) cmbShape.getSelectedItem(), pad, pad, s);
-            g2.setClip(sh);
-            g2.drawImage(src, pad, pad, pad + s, pad + s, ox, oy, ox + s, oy + s, null);
-            g2.setClip(null);
+
+            Color fill = pickFillCol.getColor();
+            if (fill != null) {
+                g2.setColor(fill);
+                g2.fill(finalSh);
+            }
+            if (src != null) {
+                Shape oldClip = g2.getClip();
+                g2.setClip(finalSh);
+                double fit = Math.max(outW / (double) Math.max(1, src.getWidth()),
+                        outH / (double) Math.max(1, src.getHeight()));
+                int dw = Math.max(1, (int) Math.round(src.getWidth() * fit));
+                int dh = Math.max(1, (int) Math.round(src.getHeight() * fit));
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                g2.drawImage(src, (outW - dw) / 2, (outH - dh) / 2, dw, dh, null);
+                g2.setClip(oldClip);
+            }
             Color bc = pickBorderCol.getColor();
-            int bw = slBorder.getValue();
             if (bc != null && bw > 0) {
                 g2.setColor(bc);
                 g2.setStroke(new BasicStroke(bw, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g2.draw(sh);
+                g2.draw(finalSh);
             }
             g2.dispose();
             return out;
         };
 
-        JPanel previewBox = createPreviewBox("SHAPE PREVIEW", () -> {
-            BufferedImage src = scaleForPreview(loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex())).img, 360);
-            return applyShape.apply(src);
+        JPanel previewBox = createPreviewBox("LIVE CUSTOM SHAPE PREVIEW", () -> {
+            int pIdx = cmbPhoto.getSelectedIndex();
+            BufferedImage src = (pIdx > 0 && pIdx - 1 < loadedPhotos.size())
+                    ? scaleForPreview(loadedPhotos.get(pIdx - 1).img, 360)
+                    : null;
+            return renderShapeImg.apply(src);
         });
 
         JPanel controls = new JPanel();
         controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
-        controls.setPreferredSize(new Dimension(260, 0));
+        controls.setPreferredSize(new Dimension(296, 0));
         controls.setBackground(StudioTheme.BG_PANEL);
         controls.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER),
                 new EmptyBorder(14, 14, 14, 14)));
         controls.add(StudioTheme.formRow("Shape", cmbShape));
         controls.add(Box.createVerticalStrut(8));
+        controls.add(StudioTheme.formRow("Fill Color", pickFillCol));
+        controls.add(Box.createVerticalStrut(6));
         controls.add(StudioTheme.formRow("Border Color", pickBorderCol));
-        controls.add(Box.createVerticalStrut(10));
+        controls.add(Box.createVerticalStrut(8));
         controls.add(sliderRow("Border Width", slBorder, v -> v + " px"));
+        controls.add(sliderRow("Width Ratio", slWidthPct, v -> v + "%"));
+        controls.add(sliderRow("Height Ratio", slHeightPct, v -> v + "%"));
+        controls.add(sliderRow("Corner Radius", slCorner, v -> v + "%"));
+        controls.add(sliderRow("Sides / Points", slSides, String::valueOf));
+        controls.add(sliderRow("Rotate", slRotate, v -> v + "°"));
+        controls.add(Box.createVerticalStrut(6));
+        JLabel tip = new JLabel("<html>Choose <b>(Solid Shape Sticker)</b> for blank shapes,<br/>or pick a photo to crop into any custom shape.</html>");
+        tip.setFont(StudioTheme.FONT_MICRO);
+        tip.setForeground(StudioTheme.TEXT_MUTED);
+        tip.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(tip);
         controls.add(Box.createVerticalGlue());
 
+        Runnable syncPresetDims = () -> {
+            String kind = String.valueOf(cmbShape.getSelectedItem());
+            if ("Rectangle".equals(kind) || "Rounded Rectangle".equals(kind)) {
+                slHeightPct.setValue(68);
+                slWidthPct.setValue(100);
+            } else if ("Oval".equals(kind)) {
+                slHeightPct.setValue(65);
+                slWidthPct.setValue(100);
+            } else if ("Square".equals(kind) || "Circle".equals(kind)) {
+                slWidthPct.setValue(100);
+                slHeightPct.setValue(100);
+            }
+            previewBox.repaint();
+        };
+
         cmbPhoto.addActionListener(e -> previewBox.repaint());
-        cmbShape.addActionListener(e -> previewBox.repaint());
+        cmbShape.addActionListener(e -> syncPresetDims.run());
+        pickFillCol.addChangeListener(previewBox::repaint);
         pickBorderCol.addChangeListener(previewBox::repaint);
         slBorder.addChangeListener(e -> previewBox.repaint());
+        slWidthPct.addChangeListener(e -> previewBox.repaint());
+        slHeightPct.addChangeListener(e -> previewBox.repaint());
+        slCorner.addChangeListener(e -> previewBox.repaint());
+        slSides.addChangeListener(e -> previewBox.repaint());
+        slRotate.addChangeListener(e -> previewBox.repaint());
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
         foot.setBackground(StudioTheme.BG_SHELL);
         foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER));
         StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
         cancel.addActionListener(e -> dlg.dispose());
-        StudioButton apply = new StudioButton("Apply Shape", IconKind.FILL, ButtonVariant.PRIMARY);
+        StudioButton addNew = new StudioButton("Add as New Sticker", IconKind.PLUS, ButtonVariant.PRIMARY);
+        addNew.addActionListener(e -> {
+            int pIdx = cmbPhoto.getSelectedIndex();
+            BufferedImage src = (pIdx > 0 && pIdx - 1 < loadedPhotos.size())
+                    ? loadedPhotos.get(pIdx - 1).img : null;
+            BufferedImage out = renderShapeImg.apply(src);
+            String slug = String.valueOf(cmbShape.getSelectedItem()).toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "_");
+            addGeneratedPhoto("shape_" + slug + ".png", out);
+            setStatus("Added custom " + cmbShape.getSelectedItem() + " sticker", StudioTheme.SUCCESS);
+            dlg.dispose();
+        });
+        StudioButton apply = new StudioButton("Crop Selected Photo", IconKind.FILL, ButtonVariant.SECONDARY);
         apply.addActionListener(e -> {
+            int pIdx = cmbPhoto.getSelectedIndex();
+            if (pIdx <= 0 || pIdx - 1 >= loadedPhotos.size()) {
+                JOptionPane.showMessageDialog(dlg, "Select a loaded photo at the top to crop, or click 'Add as New Sticker'.",
+                        "No Photo Selected", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
             pushUndo();
-            PhotoItem target = loadedPhotos.get(Math.max(0, cmbPhoto.getSelectedIndex()));
-            target.img = applyShape.apply(target.img);
+            PhotoItem target = loadedPhotos.get(pIdx - 1);
+            target.img = renderShapeImg.apply(target.img);
             markDirty();
             manualPlacements.clear();
             renderPhotosList();
@@ -4199,6 +4295,7 @@ public class StickerStudioApp extends JFrame {
         });
         foot.add(cancel);
         foot.add(apply);
+        foot.add(addNew);
 
         dlg.add(hdr, BorderLayout.NORTH);
         dlg.add(previewBox, BorderLayout.CENTER);
@@ -4208,44 +4305,65 @@ public class StickerStudioApp extends JFrame {
         dlg.setVisible(true);
     }
 
+    private java.awt.Shape buildCustomStickerShape(
+            String name, double x, double y, double w, double h, double cornerFrac, int sides) {
+        double cx = x + w / 2.0, cy = y + h / 2.0;
+        double rx = w / 2.0, ry = h / 2.0;
+        return switch (name) {
+            case "Circle", "Oval" -> new java.awt.geom.Ellipse2D.Double(x, y, w, h);
+            case "Square", "Rectangle" -> new java.awt.geom.Rectangle2D.Double(x, y, w, h);
+            case "Rounded Rectangle", "Rounded Square" -> {
+                double arc = Math.min(w, h) * Math.max(0.0, Math.min(0.5, cornerFrac));
+                yield new RoundRectangle2D.Double(x, y, w, h, arc, arc);
+            }
+            case "Triangle" -> buildRegularPoly(cx, cy, rx, ry, 3, -90);
+            case "Diamond" -> buildRegularPoly(cx, cy, rx, ry, 4, -90);
+            case "Pentagon" -> buildRegularPoly(cx, cy, rx, ry, 5, -90);
+            case "Hexagon" -> buildRegularPoly(cx, cy, rx, ry, 6, -30);
+            case "Octagon" -> buildRegularPoly(cx, cy, rx, ry, 8, -22.5);
+            case "Custom Polygon" -> buildRegularPoly(cx, cy, rx, ry, Math.max(3, Math.min(12, sides)), -90);
+            case "Star", "Star (5-pt)" -> {
+                int pts = Math.max(3, Math.min(12, sides));
+                java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
+                double innerScale = 0.45;
+                for (int i = 0; i < pts * 2; i++) {
+                    double f = (i % 2 == 0) ? 1.0 : innerScale;
+                    double a = Math.toRadians(i * (180.0 / pts) - 90);
+                    double px = cx + rx * f * Math.cos(a);
+                    double py = cy + ry * f * Math.sin(a);
+                    if (i == 0) p.moveTo(px, py); else p.lineTo(px, py);
+                }
+                p.closePath();
+                yield p;
+            }
+            case "Heart" -> {
+                java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
+                p.moveTo(x + w * 0.50, y + h * 0.90);
+                p.curveTo(x + w * 0.12, y + h * 0.64, x + w * 0.04, y + h * 0.28, x + w * 0.26, y + h * 0.16);
+                p.curveTo(x + w * 0.40, y + h * 0.08, x + w * 0.50, y + h * 0.20, x + w * 0.50, y + h * 0.30);
+                p.curveTo(x + w * 0.50, y + h * 0.20, x + w * 0.60, y + h * 0.08, x + w * 0.74, y + h * 0.16);
+                p.curveTo(x + w * 0.96, y + h * 0.28, x + w * 0.88, y + h * 0.64, x + w * 0.50, y + h * 0.90);
+                p.closePath();
+                yield p;
+            }
+            default -> new java.awt.geom.Ellipse2D.Double(x, y, w, h);
+        };
+    }
+
+    private java.awt.Shape buildRegularPoly(double cx, double cy, double rx, double ry, int sides, double startDeg) {
+        java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
+        for (int i = 0; i < sides; i++) {
+            double a = Math.toRadians(i * (360.0 / sides) + startDeg);
+            double px = cx + rx * Math.cos(a);
+            double py = cy + ry * Math.sin(a);
+            if (i == 0) p.moveTo(px, py); else p.lineTo(px, py);
+        }
+        p.closePath();
+        return p;
+    }
+
     private java.awt.Shape buildStickerShape(String name, double x, double y, double s) {
-        if ("Rounded Square".equals(name)) {
-            return new RoundRectangle2D.Double(x, y, s, s, s * 0.24, s * 0.24);
-        }
-        if ("Hexagon".equals(name)) {
-            java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
-            double cx = x + s / 2.0, cy = y + s / 2.0, r = s / 2.0;
-            for (int i = 0; i < 6; i++) {
-                double a = Math.toRadians(60 * i - 30);
-                double px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
-                if (i == 0) p.moveTo(px, py); else p.lineTo(px, py);
-            }
-            p.closePath();
-            return p;
-        }
-        if ("Star (5-pt)".equals(name)) {
-            java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
-            double cx = x + s / 2.0, cy = y + s / 2.0, outer = s * 0.5, inner = s * 0.22;
-            for (int i = 0; i < 10; i++) {
-                double r = (i % 2 == 0) ? outer : inner;
-                double a = Math.toRadians(i * 36 - 90);
-                double px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
-                if (i == 0) p.moveTo(px, py); else p.lineTo(px, py);
-            }
-            p.closePath();
-            return p;
-        }
-        if ("Heart".equals(name)) {
-            java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
-            p.moveTo(x + s * 0.50, y + s * 0.90);
-            p.curveTo(x + s * 0.12, y + s * 0.64, x + s * 0.04, y + s * 0.28, x + s * 0.26, y + s * 0.16);
-            p.curveTo(x + s * 0.40, y + s * 0.08, x + s * 0.50, y + s * 0.20, x + s * 0.50, y + s * 0.30);
-            p.curveTo(x + s * 0.50, y + s * 0.20, x + s * 0.60, y + s * 0.08, x + s * 0.74, y + s * 0.16);
-            p.curveTo(x + s * 0.96, y + s * 0.28, x + s * 0.88, y + s * 0.64, x + s * 0.50, y + s * 0.90);
-            p.closePath();
-            return p;
-        }
-        return new java.awt.geom.Ellipse2D.Double(x, y, s, s);
+        return buildCustomStickerShape(name, x, y, s, s, 0.24, 5);
     }
 
     // ── Sheet Cost & Profit Calculator ───────────────────────────────
