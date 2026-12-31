@@ -136,7 +136,7 @@ public class StickerStudioApp extends JFrame {
     private JLabel lblPhotoCount, lblStatus, lblStatusDot, lblZoom, lblPageInfo, lblSheetSpec, lblUsageBadge;
     private JProgressBar progressBar;
     private StudioButton btnUndo, btnRedo, btnSave, btnAutoSave;
-    private JComboBox<String> cmbMode, cmbJoin, cmbPreset, cmbDpi;
+    private JComboBox<String> cmbMode, cmbJoin, cmbPreset, cmbDpi, cmbPdfColor;
     private String placementMode = "Automatic";
     private StudioSegmentedControl segPlacement;
     private JSpinner spnAlpha, spnBg, spnMinArea, spnOffset, spnSmooth, spnBleed, spnSpacing, spnMargin, spnCustomW,
@@ -1206,6 +1206,8 @@ public class StickerStudioApp extends JFrame {
         sb.add(Box.createVerticalStrut(6));
         cmbDpi = addCombo(sb, "Print DPI", new String[] { "300 DPI", "150 DPI", "600 DPI" }, "300 DPI");
         cmbDpi.addActionListener(e -> updateSheetSpecBadge());
+        cmbPdfColor = addCombo(sb, "PDF Color", new String[] { "CMYK (Print Press)", "RGB (Screen / Inkjet)" }, "CMYK (Print Press)");
+        cmbPdfColor.setToolTipText("CMYK embeds DeviceCMYK artwork + named CutContour spot color matching your RGB hues");
         cmbPreset = addCombo(sb, "Page Size",
                 new String[] { "A4", "A3", "A3+", "Letter", "Tabloid", "12x12", "12x18", "13x19", "Custom" }, "A4");
 
@@ -1375,8 +1377,11 @@ public class StickerStudioApp extends JFrame {
         list.add(sub);
         list.add(Box.createVerticalStrut(8));
 
-        list.add(exportCard("Print & Cut PDF", "Artwork + reg marks + cutlines", IconKind.FILE_PDF,
+        list.add(exportCard("Print & Cut PDF", "Artwork + reg marks + cutlines (RGB/CMYK)", IconKind.FILE_PDF,
                 new Color(239, 68, 68), true, e -> exportPdf("combined_pdf", "print_and_cut.pdf")));
+        list.add(Box.createVerticalStrut(7));
+        list.add(exportCard("CMYK Press PDF", "DeviceCMYK + CutContour spot color", IconKind.FILE_PDF,
+                new Color(219, 27, 136), true, e -> exportPdf("combined_pdf", "print_and_cut_cmyk.pdf", true)));
         list.add(Box.createVerticalStrut(7));
         list.add(exportCard("Cutlines-Only PDF", "Plotter-ready vector contour paths", IconKind.SCISSORS,
                 new Color(236, 72, 153), true, e -> exportPdf("cutlines_pdf", "cutlines_only.pdf")));
@@ -5837,8 +5842,16 @@ public class StickerStudioApp extends JFrame {
         }
     }
 
+    private boolean isCmykPdfSelected() {
+        return cmbPdfColor == null || String.valueOf(cmbPdfColor.getSelectedItem()).startsWith("CMYK");
+    }
+
     private void exportPdf(String key, String defName) {
-        if (!confirmPreflightBeforeExport("PDF"))
+        exportPdf(key, defName, isCmykPdfSelected());
+    }
+
+    private void exportPdf(String key, String defName, boolean cmykMode) {
+        if (!confirmPreflightBeforeExport(cmykMode ? "CMYK PDF" : "RGB PDF"))
             return;
         File f = chooseSave(defName, "PDF File", "pdf");
         if (f == null)
@@ -5846,9 +5859,10 @@ public class StickerStudioApp extends JFrame {
         java.nio.file.Path tmpDir = null;
         try {
             tmpDir = Files.createTempDirectory("ssp_pdf_");
-            Map<String, File> res = new SheetExporter(engine).exportMultipagePdfPackage(multiPages, tmpDir.toFile(), "export_tmp");
+            Map<String, File> res = new SheetExporter(engine).exportMultipagePdfPackage(
+                    multiPages, tmpDir.toFile(), "export_tmp", cmykMode);
             Files.move(res.get(key).toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            setStatus("Saved PDF: " + f.getName(), StudioTheme.SUCCESS);
+            setStatus("Saved " + (cmykMode ? "CMYK " : "RGB ") + "PDF: " + f.getName(), StudioTheme.SUCCESS);
         } catch (Exception e) {
             setStatus("PDF export failed: " + e.getMessage(), StudioTheme.DANGER);
         } finally {
@@ -6058,7 +6072,8 @@ public class StickerStudioApp extends JFrame {
             engine.exportDxf(sheetPolys, pageH, dxf);
             engine.exportSvg(pageW, pageH, sheetPolys, svg, sheetImg);
             engine.exportPngPreview(previewImg, png);
-            Map<String, File> pdfs = engine.exportMultipagePdfPackage(multiPages, tmp, "sticker_sheet");
+            Map<String, File> pdfs = new SheetExporter(engine).exportMultipagePdfPackage(
+                    multiPages, tmp, "sticker_sheet", isCmykPdfSelected());
             try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(f))) {
                 for (File pf : new File[] { dxf, svg, png, pdfs.get("combined_pdf"), pdfs.get("artwork_pdf"),
                         pdfs.get("cutlines_pdf") }) {

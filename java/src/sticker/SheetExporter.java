@@ -38,4 +38,9 @@ public final class SheetExporter {
     public Map<String, File> exportMultipagePdfPackage(List<StickerEngine.SheetPage> pages, File outputDir, String filePrefix) throws IOException {
         return engine.exportMultipagePdfPackage(pages, outputDir, filePrefix);
     }
+
+    public Map<String, File> exportMultipagePdfPackage(
+            List<StickerEngine.SheetPage> pages, File outputDir, String filePrefix, boolean cmykMode) throws IOException {
+        return engine.exportMultipagePdfPackage(pages, outputDir, filePrefix, cmykMode);
+    }
 }

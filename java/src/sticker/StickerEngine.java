@@ -1699,14 +1699,41 @@ public class StickerEngine {
         ImageIO.write(preview, "PNG", outFile);
     }
 
+    /**
+     * Converts sRGB (0..255) to 8-bit DeviceCMYK (0..255 per channel) using
+     * exact GCR separation so PDF viewers & RIPs reproduce the original RGB hue
+     * cleanly with pure K blacks and zero ink on white.
+     */
+    public static int[] rgbToCmyk(int r, int g, int b) {
+        int max = Math.max(r, Math.max(g, b));
+        if (max <= 0) {
+            return new int[]{0, 0, 0, 255};
+        }
+        int k = 255 - max;
+        int c = ((max - r) * 255 + (max / 2)) / max;
+        int m = ((max - g) * 255 + (max / 2)) / max;
+        int y = ((max - b) * 255 + (max / 2)) / max;
+        return new int[]{
+                Math.max(0, Math.min(255, c)),
+                Math.max(0, Math.min(255, m)),
+                Math.max(0, Math.min(255, y)),
+                Math.max(0, Math.min(255, k))
+        };
+    }
+
     public Map<String, File> exportMultipagePdfPackage(List<SheetPage> pages, File outputDir, String filePrefix) throws IOException {
+        return exportMultipagePdfPackage(pages, outputDir, filePrefix, false);
+    }
+
+    public Map<String, File> exportMultipagePdfPackage(
+            List<SheetPage> pages, File outputDir, String filePrefix, boolean cmykMode) throws IOException {
         File combined = new File(outputDir, filePrefix + "_print_and_cut.pdf");
         File artwork  = new File(outputDir, filePrefix + "_artwork_only.pdf");
         File cutlines = new File(outputDir, filePrefix + "_cutlines_only.pdf");
 
-        writePdf(pages, artwork, true, false);
-        writePdf(pages, cutlines, false, true);
-        writePdf(pages, combined, true, true);
+        writePdf(pages, artwork, true, false, cmykMode);
+        writePdf(pages, cutlines, false, true, cmykMode);
+        writePdf(pages, combined, true, true, cmykMode);
 
         Map<String, File> res = new LinkedHashMap<>();
         res.put("combined_pdf", combined);
@@ -1715,8 +1742,9 @@ public class StickerEngine {
         return res;
     }
 
-    private void writePdf(List<SheetPage> pages, File outFile, boolean includeArt, boolean includeCuts) throws IOException {
-        // Minimal, standards-compliant PDF 1.4 writer with FlateDecode RGB image XObjects and vector cutlines
+    private void writePdf(
+            List<SheetPage> pages, File outFile, boolean includeArt, boolean includeCuts, boolean cmykMode) throws IOException {
+        // Minimal, standards-compliant PDF 1.4 writer with FlateDecode RGB/DeviceCMYK XObjects & CutContour spot cutlines
         ByteArrayOutputStream pdf = new ByteArrayOutputStream();
         List<Integer> offsets = new ArrayList<>();
         pdf.write("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n".getBytes(StandardCharsets.ISO_8859_1));
@@ -1732,11 +1760,12 @@ public class StickerEngine {
             double hPt = pxToMm(page.heightPx, dpi) * 72.0 / 25.4;
             StringBuilder content = new StringBuilder();
             String imgRes = "";
+            String csRes = "";
 
             if (includeArt) {
                 int imgId = objNum++;
                 int iw = page.sheetImg.getWidth(), ih = page.sheetImg.getHeight();
-                ByteArrayOutputStream rawRgb = new ByteArrayOutputStream(iw * ih * 3);
+                ByteArrayOutputStream rawPixels = new ByteArrayOutputStream(iw * ih * (cmykMode ? 4 : 3));
                 for (int y = 0; y < ih; y++) {
                     for (int x = 0; x < iw; x++) {
                         int argb = page.sheetImg.getRGB(x, y);
@@ -1748,20 +1777,29 @@ public class StickerEngine {
                         r = (r * a + 255 * (255 - a)) / 255;
                         gr = (gr * a + 255 * (255 - a)) / 255;
                         b = (b * a + 255 * (255 - a)) / 255;
-                        rawRgb.write(r);
-                        rawRgb.write(gr);
-                        rawRgb.write(b);
+                        if (cmykMode) {
+                            int[] cmyk = rgbToCmyk(r, gr, b);
+                            rawPixels.write(cmyk[0]);
+                            rawPixels.write(cmyk[1]);
+                            rawPixels.write(cmyk[2]);
+                            rawPixels.write(cmyk[3]);
+                        } else {
+                            rawPixels.write(r);
+                            rawPixels.write(gr);
+                            rawPixels.write(b);
+                        }
                     }
                 }
                 ByteArrayOutputStream compressed = new ByteArrayOutputStream();
                 try (DeflaterOutputStream dos = new DeflaterOutputStream(compressed)) {
-                    dos.write(rawRgb.toByteArray());
+                    dos.write(rawPixels.toByteArray());
                 }
                 byte[] compBytes = compressed.toByteArray();
                 ByteArrayOutputStream imgObj = new ByteArrayOutputStream();
+                String csName = cmykMode ? "/DeviceCMYK" : "/DeviceRGB";
                 String hdr = String.format(Locale.US,
-                        "%d 0 obj\n<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n",
-                        imgId, iw, ih, compBytes.length);
+                        "%d 0 obj\n<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace %s /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n",
+                        imgId, iw, ih, csName, compBytes.length);
                 imgObj.write(hdr.getBytes(StandardCharsets.ISO_8859_1));
                 imgObj.write(compBytes);
                 imgObj.write("\nendstream\nendobj\n".getBytes(StandardCharsets.ISO_8859_1));
@@ -1771,7 +1809,12 @@ public class StickerEngine {
             }
 
             if (includeCuts) {
-                content.append("1.0 0.0 0.5 RG 0.75 w\n");
+                if (cmykMode) {
+                    csRes = " /ColorSpace << /CutCS [/Separation /CutContour /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>] >>";
+                    content.append("/CutCS CS 1 SCN 0.75 w\n");
+                } else {
+                    content.append("1.0 0.0 0.5 RG 0.75 w\n");
+                }
                 for (List<Point2D.Double> poly : page.sheetPolys) {
                     if (poly.size() < 2) continue;
                     for (int i = 0; i < poly.size(); i++) {
@@ -1793,8 +1836,8 @@ public class StickerEngine {
             int pageId = objNum++;
             pageIds.add(pageId);
             String pObj = String.format(Locale.US,
-                    "%d 0 obj\n<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %.3f %.3f] /Resources << %s >> /Contents %d 0 R >>\nendobj\n",
-                    pageId, pagesId, wPt, hPt, imgRes, contentId);
+                    "%d 0 obj\n<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %.3f %.3f] /Resources << %s%s >> /Contents %d 0 R >>\nendobj\n",
+                    pageId, pagesId, wPt, hPt, imgRes, csRes, contentId);
             extraObjects.add(pObj.getBytes(StandardCharsets.ISO_8859_1));
         }
 

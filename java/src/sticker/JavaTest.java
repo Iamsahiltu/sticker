@@ -108,6 +108,22 @@ public class JavaTest {
         assert dxf.length() > 0 && svg.length() > 0 && png.length() > 0;
         assert pdfs.get("combined_pdf").length() > 0 && pdfs.get("cutlines_pdf").length() > 0 && pdfs.get("artwork_pdf").length() > 0;
 
+        // 4b. Test exact-hue RGB -> CMYK conversion + DeviceCMYK & CutContour PDF export
+        int[] wCmyk = StickerEngine.rgbToCmyk(255, 255, 255);
+        assert Arrays.equals(wCmyk, new int[]{0, 0, 0, 0}) : "White must map to 0 ink";
+        int[] bCmyk = StickerEngine.rgbToCmyk(0, 0, 0);
+        assert Arrays.equals(bCmyk, new int[]{0, 0, 0, 255}) : "Black must map to pure K=255";
+        int[] rCmyk = StickerEngine.rgbToCmyk(220, 40, 60);
+        double backR = (255.0 - rCmyk[0]) * (255.0 - rCmyk[3]) / 255.0;
+        double backG = (255.0 - rCmyk[1]) * (255.0 - rCmyk[3]) / 255.0;
+        double backB = (255.0 - rCmyk[2]) * (255.0 - rCmyk[3]) / 255.0;
+        assert Math.abs(backR - 220) <= 1.5 && Math.abs(backG - 40) <= 1.5 && Math.abs(backB - 60) <= 1.5 : "RGB->CMYK color mismatch";
+
+        Map<String, File> cmykPdfs = exporter.exportMultipagePdfPackage(pages, tmp, "cmyk_sheet", true);
+        String cmykRaw = Files.readString(cmykPdfs.get("combined_pdf").toPath(), StandardCharsets.ISO_8859_1);
+        assert cmykRaw.contains("/ColorSpace /DeviceCMYK") : "CMYK PDF missing DeviceCMYK";
+        assert cmykRaw.contains("/Separation /CutContour") : "CMYK PDF missing CutContour spot color";
+
         // 5. Test SheetPreset built-ins + save/load round-trip
         List<SheetPreset> builtIns = SheetPreset.builtInPresets();
         assert builtIns.size() >= 4 : "Expected built-in sheet presets";
@@ -142,11 +158,11 @@ public class JavaTest {
         assert LicenseManager.verifyKeyForMachine(uk, mid) == null : "Machine-bound key must verify on matching ID";
 
         // 9. Test AutoUpdater version compare & summary extraction
-        assert "2.6.0".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.6.0, got " + AutoUpdater.CURRENT_VERSION;
-        assert !AutoUpdater.isNewerVersion("2.6.0", "2.6.0") : "Same version must not trigger update";
-        assert !AutoUpdater.isNewerVersion("2.6.0", "v2.5.1") : "Older version must not trigger update";
-        assert AutoUpdater.isNewerVersion("2.6.0", "2.6.1") : "Patch bump must trigger update";
-        assert AutoUpdater.isNewerVersion("2.6.0", "v2.7.0") : "Minor bump must trigger update";
+        assert "2.7.0".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.7.0, got " + AutoUpdater.CURRENT_VERSION;
+        assert !AutoUpdater.isNewerVersion("2.7.0", "2.7.0") : "Same version must not trigger update";
+        assert !AutoUpdater.isNewerVersion("2.7.0", "v2.6.0") : "Older version must not trigger update";
+        assert AutoUpdater.isNewerVersion("2.7.0", "2.7.1") : "Patch bump must trigger update";
+        assert AutoUpdater.isNewerVersion("2.7.0", "v2.8.0") : "Minor bump must trigger update";
         String summary = AutoUpdater.summarizeBody("Release 2.5", "## What's New\n- Added **spot colors** for plotters");
         assert summary.contains("What's New") || summary.contains("spot colors") : "Unexpected summary: " + summary;
 
@@ -172,7 +188,7 @@ public class JavaTest {
         System.out.println("  [PASS] 12x18 multi-page packing (pages=" + pages.size() + ", placed=" + totalPlaced + ", hGap=" + String.format(Locale.US, "%.2f", hGapMm) + "mm)");
         System.out.println("  [PASS] Dashed safe-margin border clearance (>=2.0mm)");
         System.out.println("  [PASS] PreflightChecker (valid + error cases, cutlines=" + okReport.totalCutlines + ")");
-        System.out.println("  [PASS] SheetExporter (DXF, SVG, PNG, multipage PDF)");
+        System.out.println("  [PASS] SheetExporter (DXF, SVG, PNG, RGB & CMYK+CutContour PDF)");
         System.out.println("  [PASS] SheetPreset (" + builtIns.size() + " built-in + custom round-trip)");
         System.out.println("  [PASS] SecurityGuard (AES-256-GCM + traversal sanitization)");
         System.out.println("  [PASS] QrGenerator matrix encoding");

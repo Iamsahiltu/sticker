@@ -1,4 +1,4 @@
-# Sticker Studio Pro v2.6.0 (Java Edition)
+# Sticker Studio Pro v2.7.0 (Java Edition)
 
 [![Release](https://img.shields.io/github/v/release/Iamsahiltu/sticker?label=Download&color=2680EB)](https://github.com/Iamsahiltu/sticker/releases/latest)
 [![Build](https://github.com/Iamsahiltu/sticker/actions/workflows/release.yml/badge.svg)](https://github.com/Iamsahiltu/sticker/actions/workflows/release.yml)
