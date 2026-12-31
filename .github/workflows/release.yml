@@ -33,8 +33,11 @@ jobs:
       - name: Build runnable JAR and SHA-256 checksum
         shell: pwsh
         run: |
+          $rawVer = if ($env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "2.2.0" }
+          "APP_VERSION=$rawVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           New-Item -ItemType Directory -Force -Path "dist/input" | Out-Null
-          jar --create --file "dist/input/StickerStudioPro.jar" --main-class sticker.StickerStudioApp -C "java/out" .
+          "Implementation-Title: Sticker Studio Pro`nImplementation-Version: $rawVer`n" | Out-File -FilePath "dist/manifest.mf" -Encoding ascii
+          jar --create --file "dist/input/StickerStudioPro.jar" --manifest "dist/manifest.mf" --main-class sticker.StickerStudioApp -C "java/out" .
           Copy-Item "dist/input/StickerStudioPro.jar" "dist/StickerStudioPro.jar"
           (Get-FileHash -Algorithm SHA256 "dist/StickerStudioPro.jar").Hash | Out-File -Encoding ascii "dist/StickerStudioPro.jar.sha256"
 
@@ -45,7 +48,7 @@ jobs:
           if (Test-Path "static/app_icon.ico") { $iconArg = @("--icon", "static/app_icon.ico") }
           jpackage --type app-image `
             --name StickerStudioPro `
-            --app-version 2.0.0 `
+            --app-version $env:APP_VERSION `
             --vendor "Sticker Studio Pro" `
             --description "Sticker Studio Pro - Die-Cut Contour and Plotter Sheet Engine" `
             --copyright "Copyright (c) 2026 Sticker Studio Pro" `

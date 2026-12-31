@@ -20,11 +20,21 @@ import java.util.regex.Pattern;
  * version in-place without manually restarting the launcher.
  */
 public final class AutoUpdater {
-    public static final String CURRENT_VERSION = "2.0.0";
+    private static final String FALLBACK_VERSION = "2.2.0";
+    public static final String CURRENT_VERSION = resolveCurrentVersion();
     private static final String RELEASES_API = "https://api.github.com/repos/Iamsahiltu/sticker/releases/latest";
     private static final String RELEASES_PAGE = "https://github.com/Iamsahiltu/sticker/releases/latest";
 
     private AutoUpdater() {}
+
+    private static String resolveCurrentVersion() {
+        Package pkg = AutoUpdater.class.getPackage();
+        if (pkg != null) {
+            String impl = pkg.getImplementationVersion();
+            if (impl != null && !impl.isBlank()) return impl.trim();
+        }
+        return FALLBACK_VERSION;
+    }
 
     public static final class UpdateInfo {
         public final String latestVersion;

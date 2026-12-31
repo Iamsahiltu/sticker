@@ -2891,7 +2891,7 @@ public class StickerStudioApp extends JFrame {
         JDialog dlg = new JDialog(this, "QR Code Sticker Generator", true);
         dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
         dlg.setLayout(new BorderLayout(0, 0));
-        dlg.setSize(720, 440);
+        dlg.setSize(760, 520);
 
         JPanel hdr = new JPanel(new BorderLayout());
         hdr.setBackground(StudioTheme.BG_SHELL);
@@ -2903,7 +2903,7 @@ public class StickerStudioApp extends JFrame {
         t.setForeground(StudioTheme.TEXT_PRIMARY);
         hdr.add(t, BorderLayout.WEST);
 
-        String[] qrTypes = { "Auto-Detect", "Phone Call (tel:)", "SMS / Text", "WhatsApp", "Email (mailto:)", "Website URL", "Wi-Fi", "Plain Text" };
+        String[] qrTypes = { "Auto-Detect", "Image Link (Opens Photo)", "Website URL", "Phone Call (tel:)", "SMS / Text", "WhatsApp", "Email (mailto:)", "Wi-Fi", "Plain Text" };
         JComboBox<String> cmbType = StudioTheme.createComboBox(qrTypes, "Auto-Detect");
         JTextField tfUrl = new JTextField("+9779800000000");
         tfUrl.setBackground(StudioTheme.BG_INPUT);
@@ -2933,7 +2933,7 @@ public class StickerStudioApp extends JFrame {
                 case "SMS / Text" -> "smsto:" + raw.replaceAll("[^+0-9]", "");
                 case "WhatsApp" -> "https://wa.me/" + raw.replaceAll("[^0-9]", "");
                 case "Email (mailto:)" -> raw.toLowerCase(Locale.US).startsWith("mailto:") ? raw : "mailto:" + raw;
-                case "Website URL" -> (raw.startsWith("http://") || raw.startsWith("https://")) ? raw : "https://" + raw;
+                case "Image Link (Opens Photo)", "Website URL" -> (raw.startsWith("http://") || raw.startsWith("https://")) ? raw : "https://" + raw;
                 case "Wi-Fi" -> {
                     // Format input as SSID,PASSWORD
                     String[] sp = raw.split(",", 2);
@@ -2965,11 +2965,18 @@ public class StickerStudioApp extends JFrame {
             };
         };
 
+        final BufferedImage[] qrLogo = { null };
+        final File[] qrLogoFile = { null };
+        JLabel lblQrLogo = new JLabel("No center image selected");
+        lblQrLogo.setFont(StudioTheme.FONT_MICRO);
+        lblQrLogo.setForeground(StudioTheme.TEXT_MUTED);
+        lblQrLogo.setAlignmentX(Component.LEFT_ALIGNMENT);
+
         ColorPickerField pickFg = new ColorPickerField(Color.BLACK);
         ColorPickerField pickBg = new ColorPickerField(Color.WHITE);
 
         JPanel previewBox = createPreviewBox("QR CODE PREVIEW (MAX 62 CHARS)", () ->
-                QrGenerator.renderQrSticker(buildPayload.get(), tfCap.getText(), pickFg.getColor(), pickBg.getColor(), 360));
+                QrGenerator.renderQrSticker(buildPayload.get(), tfCap.getText(), pickFg.getColor(), pickBg.getColor(), 380, qrLogo[0]));
 
         JPanel controls = new JPanel();
         controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
@@ -2991,8 +2998,120 @@ public class StickerStudioApp extends JFrame {
         controls.add(l1); controls.add(Box.createVerticalStrut(4)); controls.add(tfUrl);
         controls.add(Box.createVerticalStrut(4)); controls.add(lblEncoded);
         controls.add(Box.createVerticalStrut(10));
+        JPanel logoRow = new JPanel(new GridLayout(1, 2, 6, 0));
+        logoRow.setOpaque(false);
+        logoRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        logoRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        StudioButton btnQrImg = new StudioButton("Add Image…", IconKind.FILE_IMG, ButtonVariant.PRIMARY);
+        btnQrImg.setFont(StudioTheme.FONT_SMALL_BOLD);
+        StudioButton btnQrImgClear = new StudioButton("Remove", IconKind.TRASH, ButtonVariant.SECONDARY);
+        btnQrImgClear.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnQrImgClear.setEnabled(false);
+        logoRow.add(btnQrImg);
+        logoRow.add(btnQrImgClear);
+
+        StudioButton btnWifiShare = new StudioButton("Host on Wi-Fi", IconKind.LAYERS, ButtonVariant.SECONDARY);
+        btnWifiShare.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnWifiShare.setToolTipText("Host this image on your local Wi-Fi so phones on the same Wi-Fi open it when scanned");
+        btnWifiShare.setEnabled(false);
+
+        StudioButton btnUploadOnline = new StudioButton("Upload Online", IconKind.UPLOAD, ButtonVariant.SECONDARY);
+        btnUploadOnline.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnUploadOnline.setToolTipText("Upload image online for a permanent public link that works anywhere");
+        btnUploadOnline.setEnabled(false);
+
+        JPanel shareRow = new JPanel(new GridLayout(1, 2, 6, 0));
+        shareRow.setOpaque(false);
+        shareRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        shareRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        shareRow.add(btnWifiShare);
+        shareRow.add(btnUploadOnline);
+
+        btnQrImg.addActionListener(e -> {
+            File[] picked = StudioImagePicker.showOpenDialog(StickerStudioApp.this, "Select Center Image / Logo for QR");
+            if (picked == null || picked.length == 0) return;
+            try {
+                SecurityGuard.validateImageFile(picked[0]);
+                BufferedImage img = engine.loadImage(picked[0]);
+                if (img == null) throw new Exception("Unsupported image format.");
+                qrLogo[0] = img;
+                qrLogoFile[0] = picked[0];
+                lblQrLogo.setText("Image: " + picked[0].getName());
+                lblQrLogo.setForeground(StudioTheme.SUCCESS);
+                btnQrImgClear.setEnabled(true);
+                btnWifiShare.setEnabled(true);
+                btnUploadOnline.setEnabled(true);
+                previewBox.repaint();
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dlg, "Could not load image:\n" + ex.getMessage(),
+                        "QR Image Error", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        btnQrImgClear.addActionListener(e -> {
+            qrLogo[0] = null;
+            qrLogoFile[0] = null;
+            lblQrLogo.setText("No center image selected");
+            lblQrLogo.setForeground(StudioTheme.TEXT_MUTED);
+            btnQrImgClear.setEnabled(false);
+            btnWifiShare.setEnabled(false);
+            btnUploadOnline.setEnabled(false);
+            previewBox.repaint();
+        });
+
+        btnWifiShare.addActionListener(e -> {
+            if (qrLogoFile[0] == null) return;
+            try {
+                String url = QrImageShare.shareOnLocalWifi(qrLogoFile[0], tfCap.getText());
+                cmbType.setSelectedItem("Image Link (Opens Photo)");
+                tfUrl.setText(url);
+                lblQrLogo.setText("Live Wi-Fi: " + url);
+                lblQrLogo.setForeground(StudioTheme.SUCCESS);
+                setStatus("Hosting QR image on local Wi-Fi: " + url, StudioTheme.SUCCESS);
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dlg, "Could not host on Wi-Fi:\n" + ex.getMessage(),
+                        "Wi-Fi Share Error", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+
+        btnUploadOnline.addActionListener(e -> {
+            if (qrLogoFile[0] == null) return;
+            btnUploadOnline.setEnabled(false);
+            btnUploadOnline.setText("Uploading…");
+            File target = qrLogoFile[0];
+            Thread ut = new Thread(() -> {
+                try {
+                    String publicUrl = QrImageShare.uploadOnline(target);
+                    SwingUtilities.invokeLater(() -> {
+                        btnUploadOnline.setEnabled(true);
+                        btnUploadOnline.setText("Upload Online");
+                        cmbType.setSelectedItem("Image Link (Opens Photo)");
+                        tfUrl.setText(publicUrl);
+                        lblQrLogo.setText("Uploaded: " + publicUrl);
+                        lblQrLogo.setForeground(StudioTheme.SUCCESS);
+                        setStatus("Uploaded QR image online: " + publicUrl, StudioTheme.SUCCESS);
+                    });
+                } catch (Exception ex) {
+                    SwingUtilities.invokeLater(() -> {
+                        btnUploadOnline.setEnabled(true);
+                        btnUploadOnline.setText("Upload Online");
+                        JOptionPane.showMessageDialog(dlg, "Online upload failed:\n" + ex.getMessage()
+                                        + "\n\nTip: Use 'Host on Wi-Fi' or paste any public image URL.",
+                                "Upload Error", JOptionPane.ERROR_MESSAGE);
+                    });
+                }
+            }, "ssp-qr-upload");
+            ut.setDaemon(true);
+            ut.start();
+        });
+
         controls.add(l2); controls.add(Box.createVerticalStrut(4)); controls.add(tfCap);
-        controls.add(Box.createVerticalStrut(12));
+        controls.add(Box.createVerticalStrut(10));
+        controls.add(logoRow);
+        controls.add(Box.createVerticalStrut(4));
+        controls.add(lblQrLogo);
+        controls.add(Box.createVerticalStrut(6));
+        controls.add(shareRow);
+        controls.add(Box.createVerticalStrut(10));
         controls.add(StudioTheme.formRow("QR Color", pickFg));
         controls.add(Box.createVerticalStrut(6));
         controls.add(StudioTheme.formRow("Background", pickBg));
@@ -3026,7 +3145,7 @@ public class StickerStudioApp extends JFrame {
             File f = promptSaveFile(outputDir, "qr_code", "QR Code PNG", "png");
             if (f == null) return;
             try {
-                BufferedImage qr = QrGenerator.renderQrSticker(pl, tfCap.getText(), pickFg.getColor(), pickBg.getColor(), 960);
+                BufferedImage qr = QrGenerator.renderQrSticker(pl, tfCap.getText(), pickFg.getColor(), pickBg.getColor(), 960, qrLogo[0]);
                 engine.exportPngPreview(qr, f);
                 setStatus("Saved QR PNG: " + f.getName(), StudioTheme.SUCCESS);
             } catch (Exception ex) {
@@ -3036,7 +3155,7 @@ public class StickerStudioApp extends JFrame {
         StudioButton add = new StudioButton("Add to Sheet", IconKind.PLUS, ButtonVariant.PRIMARY);
         add.addActionListener(e -> {
             String pl = buildPayload.get();
-            BufferedImage qr = QrGenerator.renderQrSticker(pl, tfCap.getText(), pickFg.getColor(), pickBg.getColor(), 640);
+            BufferedImage qr = QrGenerator.renderQrSticker(pl, tfCap.getText(), pickFg.getColor(), pickBg.getColor(), 640, qrLogo[0]);
             addGeneratedPhoto("qr_sticker.png", qr);
             setStatus("Added QR sticker: " + pl, StudioTheme.SUCCESS);
             dlg.dispose();
@@ -3311,12 +3430,134 @@ public class StickerStudioApp extends JFrame {
     }
 
     private void openBarcodeDialog() {
-        String code = JOptionPane.showInputDialog(this, "Enter barcode value (A-Z, 0-9, -, .):", "SSP-2026-01");
-        if (code == null || code.isBlank()) return;
-        String label = JOptionPane.showInputDialog(this, "Optional caption under barcode:", code.trim().toUpperCase(Locale.US));
-        BufferedImage img = StudioExtras.renderBarcodeSticker(code, label, 130);
-        addGeneratedPhoto("barcode_" + code.trim().replaceAll("[^A-Za-z0-9_-]", "") + ".png", img);
-        setStatus("Added scannable Code 39 barcode sticker", StudioTheme.SUCCESS);
+        JDialog dlg = new JDialog(this, "Code 39 Barcode Sticker Studio", true);
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+        dlg.setLayout(new BorderLayout(0, 0));
+        dlg.setSize(720, 400);
+
+        JPanel hdr = new JPanel(new BorderLayout());
+        hdr.setBackground(StudioTheme.BG_SHELL);
+        hdr.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
+                new EmptyBorder(12, 18, 12, 18)));
+        JLabel title = new JLabel("Code 39 Barcode Sticker Studio");
+        title.setFont(StudioTheme.FONT_TITLE);
+        title.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel badge = new JLabel("ISO/IEC 16388 · 12× Quiet Zone");
+        badge.setFont(StudioTheme.FONT_MICRO);
+        badge.setForeground(StudioTheme.SUCCESS);
+        hdr.add(title, BorderLayout.WEST);
+        hdr.add(badge, BorderLayout.EAST);
+
+        JTextField tfCode = new JTextField("SSP-2026-01", 20);
+        tfCode.setBackground(StudioTheme.BG_INPUT);
+        tfCode.setForeground(StudioTheme.TEXT_PRIMARY);
+        tfCode.setCaretColor(StudioTheme.ACCENT_HOVER);
+        tfCode.setFont(StudioTheme.FONT_BODY_BOLD);
+        tfCode.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1, false),
+                new EmptyBorder(6, 10, 6, 10)));
+
+        JTextField tfLabel = new JTextField("", 20);
+        tfLabel.setBackground(StudioTheme.BG_INPUT);
+        tfLabel.setForeground(StudioTheme.TEXT_PRIMARY);
+        tfLabel.setCaretColor(StudioTheme.ACCENT_HOVER);
+        tfLabel.setFont(StudioTheme.FONT_BODY);
+        tfLabel.setToolTipText("Leave blank to show the barcode value underneath");
+        tfLabel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1, false),
+                new EmptyBorder(6, 10, 6, 10)));
+
+        JSlider sldHeight = new JSlider(70, 220, 130);
+        sldHeight.setOpaque(false);
+        JLabel lblH = new JLabel("130 px");
+        lblH.setFont(StudioTheme.FONT_SMALL_BOLD);
+        lblH.setForeground(StudioTheme.TEXT_SECONDARY);
+        lblH.setPreferredSize(new Dimension(48, 20));
+        lblH.setHorizontalAlignment(SwingConstants.RIGHT);
+
+        JPanel previewBox = createPreviewBox("LIVE SCANNABLE PREVIEW", () ->
+                StudioExtras.renderBarcodeSticker(tfCode.getText(), tfLabel.getText(), sldHeight.getValue()));
+
+        JPanel controls = new JPanel();
+        controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+        controls.setPreferredSize(new Dimension(280, 0));
+        controls.setBackground(StudioTheme.BG_PANEL);
+        controls.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER),
+                new EmptyBorder(14, 14, 14, 14)));
+
+        JLabel lCode = new JLabel("Barcode Value (A-Z, 0-9, - . $ / + %)");
+        lCode.setFont(StudioTheme.FONT_MICRO);
+        lCode.setForeground(StudioTheme.TEXT_MUTED);
+        lCode.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(lCode);
+        controls.add(Box.createVerticalStrut(3));
+        tfCode.setAlignmentX(Component.LEFT_ALIGNMENT);
+        tfCode.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        controls.add(tfCode);
+        controls.add(Box.createVerticalStrut(10));
+
+        JLabel lCap = new JLabel("Caption Under Barcode (optional)");
+        lCap.setFont(StudioTheme.FONT_MICRO);
+        lCap.setForeground(StudioTheme.TEXT_MUTED);
+        lCap.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(lCap);
+        controls.add(Box.createVerticalStrut(3));
+        tfLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        tfLabel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        controls.add(tfLabel);
+        controls.add(Box.createVerticalStrut(12));
+
+        JPanel hWrap = new JPanel(new BorderLayout(6, 0));
+        hWrap.setOpaque(false);
+        hWrap.add(sldHeight, BorderLayout.CENTER);
+        hWrap.add(lblH, BorderLayout.EAST);
+        controls.add(StudioTheme.formRow("Bar Height", hWrap));
+        controls.add(Box.createVerticalStrut(10));
+
+        JLabel tip = new JLabel("<html>Sharp non-AA bars · Centered stop/start<br/>No trailing gap · Scan-ready quiet zones</html>");
+        tip.setFont(StudioTheme.FONT_MICRO);
+        tip.setForeground(StudioTheme.TEXT_MUTED);
+        tip.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(tip);
+        controls.add(Box.createVerticalGlue());
+
+        javax.swing.event.DocumentListener dl = new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
+        };
+        tfCode.getDocument().addDocumentListener(dl);
+        tfLabel.getDocument().addDocumentListener(dl);
+        sldHeight.addChangeListener(e -> {
+            lblH.setText(sldHeight.getValue() + " px");
+            previewBox.repaint();
+        });
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+        foot.setBackground(StudioTheme.BG_SHELL);
+        foot.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.BORDER));
+        StudioButton cancel = new StudioButton("Cancel", null, ButtonVariant.SECONDARY);
+        cancel.addActionListener(e -> dlg.dispose());
+        StudioButton add = new StudioButton("Add to Sheet", IconKind.PLUS, ButtonVariant.PRIMARY);
+        add.addActionListener(e -> {
+            String code = tfCode.getText();
+            if (code == null || code.isBlank()) return;
+            BufferedImage img = StudioExtras.renderBarcodeSticker(code, tfLabel.getText(), sldHeight.getValue());
+            addGeneratedPhoto("barcode_" + code.trim().replaceAll("[^A-Za-z0-9_-]", "") + ".png", img);
+            setStatus("Added scannable Code 39 barcode sticker", StudioTheme.SUCCESS);
+            dlg.dispose();
+        });
+        foot.add(cancel);
+        foot.add(add);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(previewBox, BorderLayout.CENTER);
+        dlg.add(controls, BorderLayout.EAST);
+        dlg.add(foot, BorderLayout.SOUTH);
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
     }
 
     private void openCurvedTextDialog() {
@@ -5040,12 +5281,34 @@ public class StickerStudioApp extends JFrame {
         return chosen[0];
     }
 
+    private boolean confirmPreflightBeforeExport(String formatLabel) {
+        int dpi = getSelectedDpi();
+        double safeMarginMm = spnMargin != null ? ((Number) spnMargin.getValue()).doubleValue() : 5.0;
+        SheetExporter exporter = new SheetExporter(engine);
+        PreflightChecker.Report report = exporter.preflight(multiPages, dpi, Math.max(0.0, safeMarginMm - 1.0));
+        if (report.isReadyToPrint()) {
+            return true;
+        }
+        String heading = report.hasErrors()
+                ? "Preflight found " + report.errorCount + " error(s) before " + formatLabel + " export:"
+                : "Preflight found " + report.warnCount + " warning(s) before " + formatLabel + " export:";
+        int choice = JOptionPane.showConfirmDialog(
+                this,
+                heading + "\n\n" + report.formatSummary() + "\n\nExport anyway?",
+                "Preflight Check — " + formatLabel,
+                JOptionPane.YES_NO_OPTION,
+                report.hasErrors() ? JOptionPane.ERROR_MESSAGE : JOptionPane.WARNING_MESSAGE);
+        return choice == JOptionPane.YES_OPTION;
+    }
+
     private void exportDxf() {
+        if (!confirmPreflightBeforeExport("DXF"))
+            return;
         File f = chooseSave("sticker_cutlines.dxf", "AutoCAD DXF", "dxf");
         if (f == null)
             return;
         try {
-            engine.exportDxf(sheetPolys, pageH, f);
+            new SheetExporter(engine).exportDxf(sheetPolys, pageH, f);
             setStatus("Saved DXF: " + f.getName(), StudioTheme.SUCCESS);
         } catch (Exception e) {
             setStatus("DXF export failed: " + e.getMessage(), StudioTheme.DANGER);
@@ -5053,11 +5316,13 @@ public class StickerStudioApp extends JFrame {
     }
 
     private void exportSvg() {
+        if (!confirmPreflightBeforeExport("SVG"))
+            return;
         File f = chooseSave("sticker_cutlines.svg", "SVG Vector", "svg");
         if (f == null)
             return;
         try {
-            engine.exportSvg(pageW, pageH, sheetPolys, f, sheetImg);
+            new SheetExporter(engine).exportSvg(pageW, pageH, sheetPolys, f, sheetImg);
             setStatus("Saved SVG: " + f.getName(), StudioTheme.SUCCESS);
         } catch (Exception e) {
             setStatus("SVG export failed: " + e.getMessage(), StudioTheme.DANGER);
@@ -5065,13 +5330,15 @@ public class StickerStudioApp extends JFrame {
     }
 
     private void exportPdf(String key, String defName) {
+        if (!confirmPreflightBeforeExport("PDF"))
+            return;
         File f = chooseSave(defName, "PDF File", "pdf");
         if (f == null)
             return;
         java.nio.file.Path tmpDir = null;
         try {
             tmpDir = Files.createTempDirectory("ssp_pdf_");
-            Map<String, File> res = engine.exportMultipagePdfPackage(multiPages, tmpDir.toFile(), "export_tmp");
+            Map<String, File> res = new SheetExporter(engine).exportMultipagePdfPackage(multiPages, tmpDir.toFile(), "export_tmp");
             Files.move(res.get(key).toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             setStatus("Saved PDF: " + f.getName(), StudioTheme.SUCCESS);
         } catch (Exception e) {

@@ -35,6 +35,11 @@ public final class QrGenerator {
     }
 
     public static BufferedImage renderQrSticker(String content, String caption, Color fg, Color bg, int sizePx) {
+        return renderQrSticker(content, caption, fg, bg, sizePx, null);
+    }
+
+    public static BufferedImage renderQrSticker(
+            String content, String caption, Color fg, Color bg, int sizePx, BufferedImage centerLogo) {
         String text = (content == null || content.isBlank()) ? "https://example.com" : content.trim();
         byte[] data = text.getBytes(StandardCharsets.UTF_8);
         if (data.length > 62) {
@@ -49,7 +54,7 @@ public final class QrGenerator {
         int totalMods = n + quiet * 2;
         int scale = Math.max(4, sizePx / totalMods);
         int qrPx = totalMods * scale;
-        int capH = (caption != null && !caption.isBlank()) ? Math.max(36, scale * 5) : 0;
+        int capH = (caption != null && !caption.isBlank()) ? Math.max(38, scale * 5) : 0;
         int pad = Math.max(18, scale * 2);
 
         BufferedImage img = new BufferedImage(qrPx + pad * 2, qrPx + pad * 2 + capH, BufferedImage.TYPE_INT_ARGB);
@@ -63,6 +68,8 @@ public final class QrGenerator {
         g2.setStroke(new BasicStroke(2f));
         g2.draw(new RoundRectangle2D.Float(1, 1, img.getWidth() - 2, img.getHeight() - 2, 26, 26));
 
+        // Pixel-sharp QR modules (no anti-aliasing)
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
         g2.setColor(fore);
         for (int r = 0; r < n; r++) {
             for (int c = 0; c < n; c++) {
@@ -71,13 +78,60 @@ public final class QrGenerator {
                 }
             }
         }
+
+        // Optional center logo/image (<=21% of QR grid width so Level M EC still scans cleanly)
+        StudioTheme.enableAA(g2);
+        if (centerLogo != null) {
+            BufferedImage trimmed = trimLogoAlpha(centerLogo);
+            int codeAreaPx = n * scale;
+            int box = Math.max(24, (int) Math.round(codeAreaPx * 0.21));
+            int cx = pad + qrPx / 2;
+            int cy = pad + qrPx / 2;
+            int bx = cx - box / 2;
+            int by = cy - box / 2;
+            int inset = Math.max(4, box / 10);
+            g2.setColor(back);
+            g2.fill(new RoundRectangle2D.Float(bx, by, box, box, 12, 12));
+            g2.setColor(new Color(fore.getRed(), fore.getGreen(), fore.getBlue(), 40));
+            g2.setStroke(new BasicStroke(1.5f));
+            g2.draw(new RoundRectangle2D.Float(bx, by, box, box, 12, 12));
+
+            int avail = Math.max(10, box - inset * 2);
+            double fit = Math.min((double) avail / Math.max(1, trimmed.getWidth()),
+                    (double) avail / Math.max(1, trimmed.getHeight()));
+            int dw = Math.max(1, (int) Math.round(trimmed.getWidth() * fit));
+            int dh = Math.max(1, (int) Math.round(trimmed.getHeight() * fit));
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g2.drawImage(trimmed, cx - dw / 2, cy - dh / 2, dw, dh, null);
+        }
+
         if (capH > 0) {
+            g2.setColor(fore);
             g2.setFont(new Font("Segoe UI", Font.BOLD, Math.max(18, capH * 55 / 100)));
             int tw = g2.getFontMetrics().stringWidth(caption);
             g2.drawString(caption, (img.getWidth() - tw) / 2, pad + qrPx + capH - capH / 4);
         }
         g2.dispose();
         return img;
+    }
+
+    private static BufferedImage trimLogoAlpha(BufferedImage src) {
+        if (src == null || !src.getColorModel().hasAlpha()) return src;
+        int w = src.getWidth(), h = src.getHeight();
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (((src.getRGB(x, y) >>> 24) & 0xFF) > 12) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return src;
+        int cw = maxX - minX + 1, ch = maxY - minY + 1;
+        return (cw == w && ch == h) ? src : src.getSubimage(minX, minY, cw, ch);
     }
 
     public static boolean[][] encode(byte[] data) {

@@ -141,7 +141,16 @@ public class JavaTest {
         String uk = LicenseManager.generateUniqueKey("BOB", mid);
         assert LicenseManager.verifyKeyForMachine(uk, mid) == null : "Machine-bound key must verify on matching ID";
 
-        // 9. Test Swing Desktop App smoke test
+        // 9. Test AutoUpdater version compare & summary extraction
+        assert "2.2.0".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.2.0, got " + AutoUpdater.CURRENT_VERSION;
+        assert !AutoUpdater.isNewerVersion("2.2.0", "2.2.0") : "Same version must not trigger update";
+        assert !AutoUpdater.isNewerVersion("2.2.0", "v2.1.9") : "Older version must not trigger update";
+        assert AutoUpdater.isNewerVersion("2.2.0", "2.2.1") : "Patch bump must trigger update";
+        assert AutoUpdater.isNewerVersion("2.2.0", "v2.3.0") : "Minor bump must trigger update";
+        String summary = AutoUpdater.summarizeBody("Release 2.2", "## What's New\n- Added **spot colors** for plotters");
+        assert summary.contains("What's New") || summary.contains("spot colors") : "Unexpected summary: " + summary;
+
+        // 10. Test Swing Desktop App smoke test
         SwingUtilities.invokeAndWait(() -> {
             StickerStudioApp app = new StickerStudioApp();
             app.addFiles(new File[]{new File("Untitled design/1.png")});
@@ -151,6 +160,17 @@ public class JavaTest {
 
         SecurityGuard.deleteTempTree(tmp.toPath());
 
+        System.out.println("  [PASS] Contour extraction & offset polygons");
+        System.out.println("  [PASS] 12x18 multi-page packing (pages=" + pages.size() + ", placed=" + totalPlaced + ", hGap=" + String.format(Locale.US, "%.2f", hGapMm) + "mm)");
+        System.out.println("  [PASS] Dashed safe-margin border clearance (>=2.0mm)");
+        System.out.println("  [PASS] PreflightChecker (valid + error cases, cutlines=" + okReport.totalCutlines + ")");
+        System.out.println("  [PASS] SheetExporter (DXF, SVG, PNG, multipage PDF)");
+        System.out.println("  [PASS] SheetPreset (" + builtIns.size() + " built-in + custom round-trip)");
+        System.out.println("  [PASS] SecurityGuard (AES-256-GCM + traversal sanitization)");
+        System.out.println("  [PASS] QrGenerator matrix encoding");
+        System.out.println("  [PASS] LicenseManager (legacy + machine-bound keys)");
+        System.out.println("  [PASS] AutoUpdater (v" + AutoUpdater.CURRENT_VERSION + " semver & summary)");
+        System.out.println("  [PASS] StickerStudioApp Swing smoke test");
         System.out.println(String.format(Locale.US,
                 "JAVA FULL SUITE PASSED! 12x18 pages=%d, totalPlaced=%d, hGap=%.2fmm, preflightCutlines=%d, presets=%d",
                 pages.size(), totalPlaced, hGapMm, okReport.totalCutlines, builtIns.size()));

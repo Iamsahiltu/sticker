@@ -41,48 +41,60 @@ public final class StudioExtras {
                 "K:wnnnnnnww", "L:nnwnnnnww", "M:wnwnnnnwn", "N:nnnnwnnww", "O:wnnnwnnwn",
                 "P:nnwnwnnwn", "Q:nnnnnnwww", "R:wnnnnnwwn", "S:nnwnnnwwn", "T:nnnnwnwwn",
                 "U:wwnnnnnnw", "V:nwwnnnnnw", "W:wwwnnnnnn", "X:nwnnwnnnw", "Y:wwnnwnnnn",
-                "Z:nwwnwnnnn", "-:nwnnnnwnw", ".:wwnnnnwnn", " :nwwnnnwnn", "*:nwnnwnwnn"
+                "Z:nwwnwnnnn", "-:nwnnnnwnw", ".:wwnnnnwnn", " :nwwnnnwnn",
+                "$:nwnwnwnnn", "/:nwnwnnnwn", "+:nwnnnwnwn", "%:nnnwnwnwn", "*:nwnnwnwnn"
         };
         for (String e : entries) CODE39.put(e.charAt(0), e.substring(2));
     }
 
     public static BufferedImage renderBarcodeSticker(String rawText, String label, int barHeight) {
-        String clean = (rawText == null ? "STICKER" : rawText).toUpperCase(Locale.US).replaceAll("[^A-Z0-9\\-. ]", "");
+        String clean = (rawText == null ? "STICKER" : rawText).toUpperCase(Locale.US).replaceAll("[^A-Z0-9\\-. $/+%]", "");
         if (clean.isEmpty()) clean = "STICKER";
         String encoded = "*" + clean + "*";
-        int narrow = 4, wide = 10, gap = 4, pad = 28;
-        int totalW = pad * 2;
+        // ISO/IEC 16388 compliant Code 39 dimensions: 2.5:1 wide/narrow, >=10x narrow quiet zone
+        int narrow = 4, wide = 10, gap = 4;
+        int quietZone = narrow * 12; // 48 px quiet zone on both left & right for reliable scanning
+        int padTopBottom = 26;
+        int barsW = 0;
         for (int i = 0; i < encoded.length(); i++) {
             String pat = CODE39.getOrDefault(encoded.charAt(i), CODE39.get('0'));
-            for (int j = 0; j < 9; j++) totalW += (pat.charAt(j) == 'w' ? wide : narrow);
-            totalW += gap;
+            for (int j = 0; j < 9; j++) barsW += (pat.charAt(j) == 'w' ? wide : narrow);
+            if (i < encoded.length() - 1) barsW += gap; // No trailing gap after stop '*'
         }
-        int labelH = (label != null && !label.isBlank()) ? 44 : 26;
-        int totalH = pad * 2 + barHeight + labelH;
-        BufferedImage img = new BufferedImage(Math.max(220, totalW), totalH, BufferedImage.TYPE_INT_ARGB);
+        int totalW = Math.max(260, barsW + quietZone * 2);
+        int startX = (totalW - barsW) / 2;
+        int labelH = 44;
+        int totalH = padTopBottom * 2 + barHeight + labelH;
+        BufferedImage img = new BufferedImage(totalW, totalH, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g2 = img.createGraphics();
         StudioTheme.enableAA(g2);
         g2.setColor(Color.WHITE);
-        g2.fill(new RoundRectangle2D.Float(0, 0, img.getWidth(), img.getHeight(), 22, 22));
+        g2.fill(new RoundRectangle2D.Float(0, 0, img.getWidth(), img.getHeight(), 18, 18));
         g2.setColor(new Color(220, 220, 220));
         g2.setStroke(new BasicStroke(2f));
-        g2.draw(new RoundRectangle2D.Float(1, 1, img.getWidth() - 2, img.getHeight() - 2, 22, 22));
+        g2.draw(new RoundRectangle2D.Float(1, 1, img.getWidth() - 2, img.getHeight() - 2, 18, 18));
 
+        // Disable anti-aliasing strictly for razor-sharp barcode bars
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
         g2.setColor(Color.BLACK);
-        int x = pad;
+        int x = startX;
         for (int i = 0; i < encoded.length(); i++) {
             String pat = CODE39.getOrDefault(encoded.charAt(i), CODE39.get('0'));
             for (int j = 0; j < 9; j++) {
                 int w = pat.charAt(j) == 'w' ? wide : narrow;
-                if (j % 2 == 0) g2.fillRect(x, pad, w, barHeight);
+                if (j % 2 == 0) g2.fillRect(x, padTopBottom, w, barHeight);
                 x += w;
             }
-            x += gap;
+            if (i < encoded.length() - 1) x += gap;
         }
-        g2.setFont(new Font("Segoe UI", Font.BOLD, 20));
+
+        // Re-enable anti-aliasing for crisp human-readable text
+        StudioTheme.enableAA(g2);
+        g2.setColor(Color.BLACK);
+        g2.setFont(new Font("Consolas", Font.BOLD, 22));
         String caption = (label != null && !label.isBlank()) ? label : clean;
         int tw = g2.getFontMetrics().stringWidth(caption);
-        g2.drawString(caption, (img.getWidth() - tw) / 2, pad + barHeight + 28);
+        g2.drawString(caption, (img.getWidth() - tw) / 2, padTopBottom + barHeight + 30);
         g2.dispose();
         return img;
     }
