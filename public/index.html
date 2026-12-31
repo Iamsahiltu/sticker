@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sticker Studio Pro v2.4 — Die-Cut Contour &amp; Plotter Sheet Generator</title>
+  <title>Sticker Studio Pro v2.5 — Die-Cut Contour &amp; Plotter Sheet Generator</title>
   <meta name="description" content="Generate print-and-cut sticker sheets, die-cut contour lines, custom shapes, logo badges, barcodes, QR stickers, and vector PDF/SVG/DXF exports. View live output samples." />
-  <meta property="og:title" content="Sticker Studio Pro v2.4 — Die-Cut Contour &amp; Plotter Sheet Generator" />
+  <meta property="og:title" content="Sticker Studio Pro v2.5 — Die-Cut Contour &amp; Plotter Sheet Generator" />
   <meta property="og:description" content="Pure Java desktop app for die-cut sticker sheets, registration marks, and plotter-ready PDF, SVG &amp; DXF exports." />
   <meta property="og:image" content="./samples/diecut-mixed-sheet.webp?v=2.3" />
   <link rel="icon" type="image/png" href="./app_icon.png" />
@@ -17,11 +17,13 @@
       <a class="brand" href="#">
         <img src="./app_icon.png" alt="Sticker Studio Pro logo" />
         <span>Sticker Studio Pro</span>
-        <span class="badge">v2.4</span>
+        <span class="badge">v2.5</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
+        <a href="#workflow">How It Works</a>
         <a href="#samples">Samples</a>
         <a href="#features">Features</a>
+        <a href="#changelog">What&apos;s New</a>
         <a href="#quickstart">Quick Start</a>
       </nav>
       <div class="header-actions">
@@ -46,7 +48,7 @@
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">
-            Download v2.4 Release
+            Download v2.5.1 Release
           </a>
           <a class="btn btn-secondary" href="#samples">
             View Output Samples
@@ -94,6 +96,33 @@
         <div class="preview-footer">
           <span>Click sheet to inspect full size</span>
           <a href="#samples">Explore all 7 samples &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- How It Works -->
+    <section id="workflow" class="workflow-section">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">Simple 3-Step Workflow</div>
+          <h2>From Artwork to Plotter-Ready Sheets</h2>
+        </div>
+      </div>
+      <div class="steps-grid">
+        <div class="step-card">
+          <span class="step-num">01</span>
+          <h3>Import Any Artwork</h3>
+          <p>Drop local PNG/JPG/WEBP files, paste directly from Google Photos or Pinterest (<code>Ctrl+V</code>), import a pin URL, or build badges, QR codes &amp; shapes inside the app.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">02</span>
+          <h3>Customize &amp; Auto-Pack</h3>
+          <p>Remove backgrounds, apply vinyl finish previews, tweak offset contours, drag images inside custom shapes, and auto-pack with a guaranteed safe gap inside the dashed border.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">03</span>
+          <h3>Preflight &amp; Export</h3>
+          <p>Automatic preflight catches low DPI, overlaps, or margin issues before exporting Print &amp; Cut PDF, Cutlines PDF, Dual-Layer SVG, AutoCAD DXF, PNG, or ZIP bundles.</p>
         </div>
       </div>
     </section>
@@ -324,12 +353,13 @@
     <section id="features" class="features-section">
       <div class="section-head">
         <div>
-          <div class="section-kicker">Everything Built In &middot; v2.4</div>
+          <div class="section-kicker">Everything Built In &middot; v2.5.1</div>
           <h2>Features &amp; Tools</h2>
           <p class="section-sub">
             Click <strong>Read more</strong> on any feature to see exactly how it works inside Sticker Studio Pro.
           </p>
         </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="toggle-all-features">Expand All</button>
       </div>
       <div class="grid">
         <!-- Category 1 -->
@@ -376,7 +406,7 @@
                 <span class="feature-title">Custom Shape Studio (13 Shapes)</span>
                 <span class="read-more">Read more</span>
               </summary>
-              <p>Create blank solid-color stickers or crop photos into Circle, Oval, Square, Rectangle, Rounded Rectangle, Triangle, Diamond, Pentagon, Hexagon, Octagon, Star, Heart, or Custom Polygon—with live Width/Height ratio, Corner Radius, Sides/Points, Rotation, Fill, and Border controls.</p>
+              <p>Create blank solid-color stickers, hollow <strong>Border Only</strong> outlines, or crop photos into 13 shapes (Circle, Oval, Square, Rectangle, Rounded Rect, Triangle, Diamond, Pentagon, Hexagon, Octagon, Star, Heart, Custom Polygon). Includes live drag-to-pan, scroll-to-zoom, 40-step Undo (<code>Ctrl+Z</code>), ratio, corner radius, sides/points, and rotation.</p>
             </details>
             <details class="feature-item">
               <summary>
@@ -439,6 +469,55 @@
       </div>
     </section>
 
+    <!-- Release Timeline -->
+    <section id="changelog" class="changelog-section">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">Active Releases</div>
+          <h2>What&apos;s New</h2>
+          <p class="section-sub">Every release is automatically versioned and built via GitHub Actions.</p>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Iamsahiltu/sticker/releases" target="_blank" rel="noopener">All Releases &rarr;</a>
+      </div>
+      <div class="timeline">
+        <div class="timeline-item is-latest">
+          <span class="tl-ver">v2.5.1</span>
+          <div class="tl-body">
+            <strong>Custom Shape Studio Undo</strong>
+            <p>Added a 40-step snapshot Undo button and <code>Ctrl+Z</code> shortcut covering shapes, styles, colors, zoom, and pan position.</p>
+          </div>
+        </div>
+        <div class="timeline-item">
+          <span class="tl-ver">v2.5.0</span>
+          <div class="tl-body">
+            <strong>Drag, Zoom &amp; Border-Only Shapes</strong>
+            <p>Interactive drag-to-pan and scroll zoom inside shapes, plus Whole Shape, Border Only (Outline), and Photo Only modes.</p>
+          </div>
+        </div>
+        <div class="timeline-item">
+          <span class="tl-ver">v2.4.0</span>
+          <div class="tl-body">
+            <strong>URL, Pinterest &amp; Ctrl+V Importer</strong>
+            <p>Import images directly from web URLs, public Pinterest pin links, or clipboard paste from Google Photos and browsers.</p>
+          </div>
+        </div>
+        <div class="timeline-item">
+          <span class="tl-ver">v2.3.0</span>
+          <div class="tl-body">
+            <strong>Custom Shape Studio (13 Shapes)</strong>
+            <p>Solid or photo-cropped Rectangle, Square, Circle, Oval, Triangle, Diamond, Pentagon, Hexagon, Octagon, Star, Heart, and Custom Polygon.</p>
+          </div>
+        </div>
+        <div class="timeline-item">
+          <span class="tl-ver">v2.2.0</span>
+          <div class="tl-body">
+            <strong>QR Image Sharing &amp; Code 39 Barcode Studio</strong>
+            <p>QR stickers with center image + text + Wi-Fi/online sharing, ISO/IEC 16388 Code 39 barcodes, and auto-preflight on export.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Quick Start -->
     <section id="quickstart" class="quickstart">
       <div>
@@ -458,7 +537,7 @@ cd sticker
   </main>
 
   <footer>
-    Sticker Studio Pro v2.4 &middot; <a href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">github.com/Iamsahiltu/sticker</a>
+    Sticker Studio Pro v2.5.1 &middot; <a href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">github.com/Iamsahiltu/sticker</a>
   </footer>
 
   <!-- Native Dialog Lightbox -->

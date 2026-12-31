@@ -102,6 +102,19 @@
     if (e.key === "ArrowRight") openSample(activeIndex + 1);
   });
 
+  // Expand / Collapse all feature Read more items
+  const toggleAllBtn = document.getElementById("toggle-all-features");
+  const featureItems = Array.from(document.querySelectorAll(".feature-item"));
+  if (toggleAllBtn && featureItems.length) {
+    toggleAllBtn.addEventListener("click", () => {
+      const anyClosed = featureItems.some((d) => !d.open);
+      featureItems.forEach((d) => {
+        d.open = anyClosed;
+      });
+      toggleAllBtn.textContent = anyClosed ? "Collapse All" : "Expand All";
+    });
+  }
+
   // Copy quickstart command
   const copyBtn = document.getElementById("copy-cmd");
   const cmdEl = document.getElementById("quickstart-cmd");
