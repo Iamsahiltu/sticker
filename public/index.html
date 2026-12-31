@@ -1,18 +1,18 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sticker Studio Pro v2.6 — Die-Cut Sticker &amp; Plotter App</title>
-  <meta name="description" content="Create print-and-cut sticker sheets, custom shapes, QR badges, and plotter PDF, SVG &amp; DXF files in pure Java. View live samples and download free for Windows ✓" />
+  <meta name="description" content="Design print-and-cut sticker sheets, custom shapes, QR badges, and plotter PDF, SVG &amp; DXF files in pure Java. Explore live output samples and download free ✓" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Sticker Studio Pro v2.6 — Die-Cut Sticker &amp; Plotter Sheet Generator" />
-  <meta property="og:description" content="Auto-pack stickers with safe borders, edit custom shapes &amp; logos, scan QR photo links, and export plotter-ready PDF, SVG &amp; DXF." />
+  <meta property="og:title" content="Sticker Studio Pro v2.6 — Die-Cut Sticker &amp; Plotter Studio" />
+  <meta property="og:description" content="Print-shop studio for die-cut sticker contours, re-editable shapes &amp; typography, QR image links, and vector PDF/SVG/DXF output." />
   <meta property="og:image" content="./samples/diecut-mixed-sheet.webp?v=2.3" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="theme-color" content="#14161a" />
+  <meta name="theme-color" content="#f7f6f2" />
   <link rel="icon" type="image/png" href="./app_icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=2.6" />
+  <link rel="stylesheet" href="./styles.css?v=3.0" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -30,93 +30,115 @@
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="header-inner">
+  <!-- Floating Glass Pill Navigation -->
+  <header class="top-nav-wrap">
+    <div class="top-nav">
       <a class="brand" href="#top" aria-label="Sticker Studio Pro Home">
-        <img src="./app_icon.png" alt="" width="32" height="32" />
-        <span>Sticker Studio Pro</span>
-        <span class="badge">v2.6.0</span>
+        <img src="./app_icon.png" alt="" width="30" height="30" />
+        <span class="brand-name">Sticker Studio Pro</span>
+        <span class="ver-pill">v2.6.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary navigation">
-        <a href="#workflow">Workflow</a>
-        <a href="#calculator">Estimator</a>
+        <a href="#studio-bento">Capabilities</a>
         <a href="#samples">Samples</a>
-        <a href="#features">Features</a>
+        <a href="#calculator">Estimator</a>
+        <a href="#releases">Updates</a>
         <a href="#faq">FAQ</a>
       </nav>
 
-      <div class="header-actions">
-        <a class="btn btn-ghost btn-sm" href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">GitHub</a>
-        <a class="btn btn-primary btn-sm" href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">Download Free</a>
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch color theme" title="Switch Light / Dark studio theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span id="theme-label">Dark Mode</span>
+        </button>
+        <a class="btn btn-outline btn-sm" href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-solid btn-sm" href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">Download</a>
       </div>
     </div>
   </header>
 
   <main id="main">
-    <!-- Hero -->
-    <section id="top" class="hero" aria-labelledby="hero-heading">
-      <div class="hero-copy">
-        <div class="status-pill">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span>Pure Java Desktop App &middot; Zero External Dependencies</span>
+    <!-- Asymmetric Cutting-Mat Hero -->
+    <section id="top" class="hero-stage" aria-labelledby="hero-title">
+      <div class="hero-left">
+        <div class="eyebrow-tag">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span>Pure Java 21+ Desktop Studio &middot; Zero External Dependencies</span>
         </div>
-        <h1 id="hero-heading">Die-Cut Contour &amp; <span>Plotter Sheet</span> Studio</h1>
-        <p class="hero-lead">
-          Turn photos, Pinterest links, custom shapes, logo badges, and QR stickers into auto-packed
-          print-and-cut sheets with exact magenta contours, registration marks, and vector PDF, SVG &amp; DXF exports.
+
+        <h1 id="hero-title">
+          Print. Contour.<br />
+          <span class="accent-gradient">Cut &amp; Sell.</span>
+        </h1>
+
+        <p class="hero-copy">
+          Turn photos, Pinterest pins, custom shapes, logo badges, barcodes, and QR photo-links into
+          auto-packed print-and-cut vinyl sheets with exact magenta contours and vector PDF, SVG &amp; DXF output.
         </p>
 
-        <div class="cta-row">
-          <a class="btn btn-primary btn-lg" href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">
+        <div class="hero-ctas">
+          <a class="btn btn-solid btn-lg" href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">
             Download v2.6.0 (.exe / .jar)
           </a>
-          <a class="btn btn-secondary btn-lg" href="#samples">
-            Inspect Real Samples
+          <a class="btn btn-outline btn-lg" href="#samples">
+            View 7 Real Outputs
           </a>
           <a class="btn btn-ghost btn-lg" href="./samples/sticker_cutlines.svg" download="sticker_cutlines.svg">
-            Sample Cutline .SVG
+            Grab Sample .SVG
           </a>
         </div>
 
-        <div class="hero-trust">
-          <span>&#10003; Windows standalone .exe</span>
-          <span>&#10003; AES-256-GCM local projects</span>
-          <span>&#10003; In-app auto-updater</span>
-        </div>
-
-        <div class="hero-metrics" aria-label="Key capabilities">
-          <div class="metric">
+        <div class="spec-strip" aria-label="Core engineering specs">
+          <div class="spec-cell">
+            <span class="spec-k">RESOLUTION</span>
             <strong>150–600 DPI</strong>
-            <span>Crisp press output</span>
           </div>
-          <div class="metric">
-            <strong>PDF &middot; SVG &middot; DXF</strong>
-            <span>Dual-layer cutlines</span>
+          <div class="spec-cell">
+            <span class="spec-k">PLOTTER EXPORT</span>
+            <strong>PDF · SVG · DXF</strong>
           </div>
-          <div class="metric">
-            <strong>13 Shapes + QR</strong>
-            <span>Re-editable anytime</span>
+          <div class="spec-cell">
+            <span class="spec-k">BORDER SAFETY</span>
+            <strong>&ge; 2.0 mm Gap</strong>
+          </div>
+          <div class="spec-cell">
+            <span class="spec-k">STORAGE</span>
+            <strong>AES-256-GCM</strong>
           </div>
         </div>
       </div>
 
-      <div class="hero-preview">
-        <div class="preview-bar">
-          <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-          <span class="preview-filename">12x18_mixed_diecut_sheet.pdf</span>
-          <span class="preview-tag">CutContour</span>
+      <!-- Interactive Cutting Mat Showcase -->
+      <div class="hero-mat">
+        <div class="mat-header">
+          <div class="mat-meta">
+            <span class="cut-badge">CutContour Active</span>
+            <span class="mat-dim">304.8 &times; 457.2 mm (12&times;18&quot;)</span>
+          </div>
+          <div class="mat-finish-tabs" role="group" aria-label="Hero vinyl preview finish">
+            <button type="button" class="mini-tab is-active" data-hero-finish="normal">Normal</button>
+            <button type="button" class="mini-tab" data-hero-finish="matte">Matte</button>
+            <button type="button" class="mini-tab" data-hero-finish="glossy">Glossy</button>
+            <button type="button" class="mini-tab" data-hero-finish="holo">Holo</button>
+          </div>
         </div>
-        <div class="hero-sheet-wrap">
+
+        <div class="mat-board" id="hero-mat-board" data-finish="normal">
+          <span class="reg-mark reg-tl" aria-hidden="true"></span>
+          <span class="reg-mark reg-tr" aria-hidden="true"></span>
+          <span class="reg-mark reg-bl" aria-hidden="true"></span>
+          <span class="reg-mark reg-br" aria-hidden="true"></span>
+
           <button
             type="button"
-            class="hero-sheet-btn"
+            class="mat-sheet-trigger"
             data-lightbox
             data-full="./samples/diecut-mixed-sheet.webp?v=2.3"
             data-title="Mixed Die-Cut Sticker Sheet (v2.6 Engine)"
             data-spec="12&times;18 in &middot; 300 DPI &middot; Plotter Registration Marks"
             data-desc="Actual mixed output rendered by Sticker Studio Pro: outer magenta die-cut contours on character art, rotated Code 39 barcode, and a Custom Logo Circle Badge."
-            aria-label="Open full-size preview of Mixed Die-Cut Sticker Sheet"
+            aria-label="Inspect full-resolution mixed die-cut sticker sheet"
           >
             <img
               src="./samples/diecut-mixed-sheet.webp?v=2.3"
@@ -125,58 +147,272 @@
               height="1440"
               fetchpriority="high"
             />
+            <span class="peel-pill">Click to Zoom Full-Res &rarr;</span>
           </button>
         </div>
-        <div class="preview-footer">
-          <span>Rendered directly by StickerEngine</span>
-          <a href="#samples">Browse all 7 outputs &rarr;</a>
+
+        <div class="mat-footer">
+          <span>Rendered directly by Java <code>StickerEngine</code></span>
+          <a href="#calculator">Estimate Sheet Profit &darr;</a>
         </div>
       </div>
     </section>
 
-    <!-- 3-Step Workflow -->
-    <section id="workflow" class="workflow-section" aria-labelledby="workflow-heading">
-      <div class="section-head">
+    <!-- Bento Capabilities Grid -->
+    <section id="studio-bento" class="bento-section" aria-labelledby="bento-heading">
+      <div class="section-header">
         <div>
-          <div class="section-kicker">3-Step Print Workflow</div>
-          <h2 id="workflow-heading">From Raw Artwork to Cut-Ready Vinyl in Seconds</h2>
+          <span class="section-label">Built for Print Shops &amp; Makers</span>
+          <h2 id="bento-heading">Everything You Need in One Native Studio</h2>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="toggle-all-features">Expand All Details</button>
+      </div>
+
+      <div class="bento-grid">
+        <article class="bento-card span-3 tone-magenta">
+          <div class="bento-top">
+            <span class="bento-tag">NEW IN v2.6.0</span>
+            <h3>Re-Editable Shapes &amp; Text Stickers</h3>
+          </div>
+          <p class="bento-summary">Double-click or right-click any added text or custom shape sticker on the canvas or sidebar list to edit anytime—never flattened permanently.</p>
+          <details class="bento-details">
+            <summary><span class="more-label">Read more</span></summary>
+            <p>Includes 13 shapes (Rectangle, Square, Circle, Oval, Triangle, Diamond, Pentagon, Hexagon, Octagon, Star, Heart, Custom Polygon), <strong>Whole Shape</strong> / <strong>Border Only</strong> / <strong>Photo Only</strong> modes, interactive drag-to-pan, scroll zoom, 40-step Undo (<code>Ctrl+Z</code>), and full gradient multi-line typography with every Windows font.</p>
+          </details>
+        </article>
+
+        <article class="bento-card span-3 tone-cobalt">
+          <div class="bento-top">
+            <span class="bento-tag">LOGO &amp; QR STUDIOS</span>
+            <h3>Circle Badges, Barcodes &amp; QR Photo Links</h3>
+          </div>
+          <p class="bento-summary">Drop transparent logos into curved arc badges, generate ISO Code 39 barcodes, and create QR stickers that open full photos over Wi-Fi or online.</p>
+          <details class="bento-details">
+            <summary><span class="more-label">Read more</span></summary>
+            <p><strong>Custom Logo Badge Studio</strong> auto-trims transparent padding and centers top &amp; bottom curved arcs. <strong>QR Studio</strong> renders pixel-sharp codes with center image + caption plus one-click <strong>Host on Wi-Fi</strong> and <strong>Upload Online</strong>. <strong>Code 39</strong> enforces 12&times; quiet zones and all 44 characters.</p>
+          </details>
+        </article>
+
+        <article class="bento-card span-2">
+          <div class="bento-top">
+            <span class="bento-tag">IMPORT</span>
+            <h3>URL, Pinterest &amp; <code>Ctrl+V</code></h3>
+          </div>
+          <p class="bento-summary">Pull images straight from direct URLs, public Pinterest pins, or clipboard copy in Google Photos &amp; Chrome.</p>
+          <details class="bento-details">
+            <summary><span class="more-label">Read more</span></summary>
+            <p>Includes an async Dark Image Picker with OneDrive-aware Quick Access (Desktop, Pictures, Downloads), dead system-folder filtering, sorting (Name, Newest, Size, Type), and a 300 DPI print-size metadata panel.</p>
+          </details>
+        </article>
+
+        <article class="bento-card span-2">
+          <div class="bento-top">
+            <span class="bento-tag">LAYOUT &amp; CHECKS</span>
+            <h3>Auto-Pack, Presets &amp; Preflight</h3>
+          </div>
+          <p class="bento-summary">Pack multi-page sheets with guaranteed &ge; 2 mm clearance inside the dashed border and automatic pre-export checks.</p>
+          <details class="bento-details">
+            <summary><span class="more-label">Read more</span></summary>
+            <p>Apply 6 built-in print presets (or save custom ones) to update size, DPI, spacing, margin, offset, registration marks, and vinyl finish in one click. Preflight catches low DPI, margin intrusions, or overlapping cutlines before DXF/SVG/PDF export.</p>
+          </details>
+        </article>
+
+        <article class="bento-card span-2">
+          <div class="bento-top">
+            <span class="bento-tag">SECURITY &amp; EXPORTS</span>
+            <h3>Vector Exports &amp; Live Updater</h3>
+          </div>
+          <p class="bento-summary">Export Print &amp; Cut PDF, Dual-Layer KissCut/DieCut SVG, AutoCAD DXF, PNG/ZIP, encrypted <code>.ssp</code> files, and job tickets.</p>
+          <details class="bento-details">
+            <summary><span class="more-label">Read more</span></summary>
+            <p><code>AutoUpdater</code> checks GitHub Releases automatically, summarizes release notes, verifies SHA-256 checksums, and hot-launches updates in place. Projects and machine-bound licenses use AES-256-GCM + PBKDF2 encryption.</p>
+          </details>
+        </article>
+      </div>
+    </section>
+
+    <!-- Interactive Output Samples Gallery -->
+    <section id="samples" class="samples-section" aria-labelledby="samples-heading">
+      <div class="section-header">
+        <div>
+          <span class="section-label">Verified Production Outputs</span>
+          <h2 id="samples-heading">Output Samples Gallery</h2>
+        </div>
+        <div class="gallery-controls">
+          <div class="chip-row" role="group" aria-label="Filter samples by category">
+            <button type="button" class="filter-chip is-active" data-filter="all" aria-pressed="true">All (7)</button>
+            <button type="button" class="filter-chip" data-filter="sheets" aria-pressed="false">Sheets</button>
+            <button type="button" class="filter-chip" data-filter="cutlines" aria-pressed="false">Cutlines &amp; SVG</button>
+            <button type="button" class="filter-chip" data-filter="artwork" aria-pressed="false">Labels &amp; Art</button>
+          </div>
+          <div class="chip-row" role="group" aria-label="Preview vinyl lamination finish">
+            <button type="button" class="filter-chip is-active" data-finish-btn="normal" aria-pressed="true">Normal</button>
+            <button type="button" class="filter-chip" data-finish-btn="matte" aria-pressed="false">Matte</button>
+            <button type="button" class="filter-chip" data-finish-btn="glossy" aria-pressed="false">Glossy</button>
+            <button type="button" class="filter-chip" data-finish-btn="holo" aria-pressed="false">Holo</button>
+          </div>
         </div>
       </div>
-      <div class="steps-grid">
-        <article class="step-card">
-          <span class="step-num">01</span>
-          <h3>Import or Design In-App</h3>
-          <p>Browse local folders in the Dark Image Picker, paste from Google Photos or Pinterest (<code>Ctrl+V</code>), import a pin URL, or create re-editable Shapes, Badges, Text, Barcodes, and QR stickers.</p>
+
+      <div id="samples-grid" class="samples-grid" data-finish="normal">
+        <article class="sample-tile" data-category="sheets">
+          <button
+            type="button"
+            class="tile-canvas"
+            data-lightbox
+            data-full="./samples/diecut-mixed-sheet.webp?v=2.3"
+            data-title="Mixed Die-Cut Sticker Sheet (v2.6 Engine)"
+            data-spec="12&times;18 in &middot; Multi-design &middot; Registration Marks"
+            data-desc="Mixed character stickers, rotated Code 39 barcode, and Custom Logo Circle Badge packed with accurate outer magenta cut contours."
+          >
+            <img src="./samples/diecut-mixed-sheet.webp?v=2.3" alt="Mixed die-cut contour sticker sheet sample" loading="lazy" width="960" height="1440" />
+            <span class="tile-zoom">Inspect</span>
+          </button>
+          <div class="tile-body">
+            <div class="tile-meta"><span class="pill pill-magenta">Die-Cut Sheet</span><span>12&times;18 in</span></div>
+            <h3>Mixed Die-Cut Contour Sheet</h3>
+            <p>Character cutouts, Code 39 barcode, and Custom Logo Badge with outer magenta contours.</p>
+          </div>
         </article>
-        <article class="step-card">
-          <span class="step-num">02</span>
-          <h3>Clean, Pack &amp; Preview Finish</h3>
-          <p>Remove backgrounds, apply Matte / Glossy / Holographic finish previews, fine-tune offset contours, and auto-pack sheets with a guaranteed &ge; 2 mm clearance inside the dashed border.</p>
+
+        <article class="sample-tile" data-category="sheets">
+          <button
+            type="button"
+            class="tile-canvas"
+            data-lightbox
+            data-full="./samples/sheet-12x18-grid.webp"
+            data-title="12&times;18&quot; Production Sheet (4&times;4)"
+            data-spec="12&times;18 in &middot; 16-Up &middot; Plotter Marks"
+            data-desc="Auto-packed 16-up sticker sheet with corner L-shaped plotter registration marks and uniform die-cut contours."
+          >
+            <img src="./samples/sheet-12x18-grid.webp" alt="12x18 auto-packed 4x4 sticker sheet with registration marks" loading="lazy" width="900" height="1350" />
+            <span class="tile-zoom">Inspect</span>
+          </button>
+          <div class="tile-body">
+            <div class="tile-meta"><span class="pill pill-cobalt">Print &amp; Cut</span><span>4&times;4 Grid</span></div>
+            <h3>12&times;18&quot; Production Grid</h3>
+            <p>Auto-aligned 16-up press sheet with corner optical L-shaped registration marks.</p>
+          </div>
         </article>
-        <article class="step-card">
-          <span class="step-num">03</span>
-          <h3>Preflight &amp; Plotter Export</h3>
-          <p>Automatic preflight flags low DPI, overlaps, or out-of-bounds paths before saving Print &amp; Cut PDF, Cutlines PDF, Dual-Layer KissCut/DieCut SVG, AutoCAD DXF, PNG, or ZIP bundles.</p>
+
+        <article class="sample-tile" data-category="cutlines">
+          <button
+            type="button"
+            class="tile-canvas"
+            data-lightbox
+            data-full="./samples/sticker_cutlines.svg"
+            data-title="Vector SVG Cutlines Output"
+            data-spec="Vector SVG &middot; 37 KB"
+            data-desc="Scalable, lossless vector cut paths ready for Illustrator, CorelDRAW, Silhouette, Cricut, or commercial vinyl plotters."
+          >
+            <img src="./samples/sticker_cutlines.svg" alt="Vector SVG die-cut contour paths output" loading="lazy" width="800" height="1100" />
+            <span class="tile-zoom">Inspect SVG</span>
+          </button>
+          <div class="tile-body">
+            <div class="tile-meta"><span class="pill pill-magenta">Vector SVG</span><span>37 KB</span></div>
+            <h3>Plotter-Ready Vector Cutlines</h3>
+            <p>Closed lossless vector cut paths. <a class="inline-dl" href="./samples/sticker_cutlines.svg" download="sticker_cutlines.svg">Download .SVG</a></p>
+          </div>
+        </article>
+
+        <article class="sample-tile" data-category="cutlines">
+          <button
+            type="button"
+            class="tile-canvas"
+            data-lightbox
+            data-full="./samples/cutline-6up-proof.webp"
+            data-title="6-Up Contour Proof Sheet"
+            data-spec="Contour Proof &middot; Registration Marks"
+            data-desc="Quick 6-up proofing sheet showing bold outer die-cut contours and corner registration marks before committing a full print run."
+          >
+            <img src="./samples/cutline-6up-proof.webp" alt="6-up sticker contour proof sheet" loading="lazy" width="900" height="1272" />
+            <span class="tile-zoom">Inspect</span>
+          </button>
+          <div class="tile-body">
+            <div class="tile-meta"><span class="pill pill-magenta">Proof Sheet</span><span>6-Up</span></div>
+            <h3>6-Up Contour Proof</h3>
+            <p>Verify offset contours, bleed spacing, and optical marks before running vinyl rolls.</p>
+          </div>
+        </article>
+
+        <article class="sample-tile" data-category="sheets">
+          <button
+            type="button"
+            class="tile-canvas"
+            data-lightbox
+            data-full="./samples/artwork-only-sheet.webp"
+            data-title="Artwork-Only Sheet (5&times;5 Grid)"
+            data-spec="12&times;18 in &middot; Artwork Layer"
+            data-desc="Clean artwork-only layer exported separately from cutlines for RIP printers and two-pass print-then-cut workflows."
+          >
+            <img src="./samples/artwork-only-sheet.webp" alt="Artwork-only 5x5 packed sticker sheet" loading="lazy" width="900" height="1350" />
+            <span class="tile-zoom">Inspect</span>
+          </button>
+          <div class="tile-body">
+            <div class="tile-meta"><span class="pill pill-cobalt">Artwork PDF</span><span>5&times;5 Grid</span></div>
+            <h3>Artwork-Only Print Layer</h3>
+            <p>Clean 25-up print layer without visible cutlines, paired with separate cutline exports.</p>
+          </div>
+        </article>
+
+        <article class="sample-tile" data-category="artwork">
+          <button
+            type="button"
+            class="tile-canvas is-checker"
+            data-lightbox
+            data-checker="true"
+            data-full="./samples/enhanced-artwork.webp"
+            data-title="Background-Removed &amp; Enhanced Artwork"
+            data-spec="Transparent RGBA &middot; Enhancer FX"
+            data-desc="Clean transparent cutout processed for sticker printing—displayed over a checkerboard to verify edge cleanup and alpha removal."
+          >
+            <img src="./samples/enhanced-artwork.webp" alt="Transparent background-removed character artwork over checkerboard" loading="lazy" width="720" height="798" />
+            <span class="tile-zoom">Inspect</span>
+          </button>
+          <div class="tile-body">
+            <div class="tile-meta"><span class="pill pill-mint">BG Removed</span><span>RGBA Alpha</span></div>
+            <h3>Clean Cutout &amp; FX</h3>
+            <p>Transparent cutout with feathered edge cleanup ready for instant die-cut tracing.</p>
+          </div>
+        </article>
+
+        <article class="sample-tile tile-wide" data-category="artwork">
+          <button
+            type="button"
+            class="tile-canvas"
+            data-lightbox
+            data-full="./samples/text-gradient-labels.webp"
+            data-title="Custom Text &amp; Gradient Die-Cut Labels"
+            data-spec="System Fonts &middot; Re-Editable &middot; Contour Offset"
+            data-desc="Custom text sticker labels generated with installed Windows fonts, solid and gradient fills, dark outlines, and matching outer magenta die-cut contours."
+          >
+            <img src="./samples/text-gradient-labels.webp" alt="Custom text and gradient die-cut sticker labels with magenta outlines" loading="lazy" width="960" height="101" />
+            <span class="tile-zoom">Inspect</span>
+          </button>
+          <div class="tile-body">
+            <div class="tile-meta"><span class="pill pill-mint">Text &amp; Labels</span><span>Re-Editable</span></div>
+            <h3>Custom Typography &amp; Gradient Labels</h3>
+            <p>Multi-line gradient labels in any installed Windows font—double-click anytime to edit text, font, colors, or stroke.</p>
+          </div>
         </article>
       </div>
     </section>
 
     <!-- Interactive Sheet Packing & Profit Estimator -->
     <section id="calculator" class="calc-section" aria-labelledby="calc-heading">
-      <div class="section-head">
+      <div class="section-header">
         <div>
-          <div class="section-kicker">Interactive Demo</div>
-          <h2 id="calc-heading">Live Sticker Sheet Yield &amp; Profit Estimator</h2>
-          <p class="section-sub">Test how many die-cut stickers fit on your vinyl sheet size and estimate print-run profit—just like the built-in Sheet Calculator.</p>
+          <span class="section-label">Interactive Yield Calculator</span>
+          <h2 id="calc-heading">Estimate Stickers Per Sheet &amp; Print Profit</h2>
         </div>
       </div>
 
-      <div class="calc-card">
-        <form class="calc-controls" id="sheet-calc-form" onsubmit="return false;">
+      <div class="calc-panel">
+        <form class="calc-inputs" id="sheet-calc-form" onsubmit="return false;">
           <div class="field">
-            <label for="calc-sheet">Sheet Size</label>
+            <label for="calc-sheet">Vinyl / Paper Sheet Size</label>
             <select id="calc-sheet">
-              <option value="304.8x457.2" selected>12 &times; 18&quot; Press (305 &times; 457 mm)</option>
+              <option value="304.8x457.2" selected>12 &times; 18&quot; Press Sheet (305 &times; 457 mm)</option>
               <option value="210x297">A4 Vinyl (210 &times; 297 mm)</option>
               <option value="297x420">A3 Production (297 &times; 420 mm)</option>
               <option value="215.9x279.4">US Letter (216 &times; 279 mm)</option>
@@ -185,16 +421,16 @@
           </div>
 
           <div class="field">
-            <label for="calc-sticker-mm">Sticker Size: <strong id="calc-sticker-val">50 mm</strong></label>
+            <label for="calc-sticker-mm">Sticker Width: <strong id="calc-sticker-val">50 mm</strong></label>
             <input id="calc-sticker-mm" type="range" min="25" max="120" step="5" value="50" />
           </div>
 
           <div class="field">
-            <label for="calc-gap-mm">Spacing + Bleed: <strong id="calc-gap-val">5 mm</strong></label>
+            <label for="calc-gap-mm">Gap + Bleed: <strong id="calc-gap-val">5 mm</strong></label>
             <input id="calc-gap-mm" type="range" min="2" max="15" step="1" value="5" />
           </div>
 
-          <div class="field-row">
+          <div class="field-pair">
             <div class="field">
               <label for="calc-cost">Sheet Cost ($)</label>
               <input id="calc-cost" type="number" min="0" step="0.25" value="2.50" />
@@ -206,408 +442,112 @@
           </div>
         </form>
 
-        <div class="calc-output">
-          <div class="calc-stats" aria-live="polite">
-            <div class="calc-stat">
+        <div class="calc-preview">
+          <div class="kpi-grid" aria-live="polite">
+            <div class="kpi">
               <span>Stickers / Sheet</span>
               <strong id="out-count">32</strong>
             </div>
-            <div class="calc-stat">
-              <span>Grid Layout</span>
+            <div class="kpi">
+              <span>Packed Grid</span>
               <strong id="out-grid">4 &times; 8</strong>
             </div>
-            <div class="calc-stat">
-              <span>Gross Revenue</span>
+            <div class="kpi">
+              <span>Gross Sales</span>
               <strong id="out-rev">$48.00</strong>
             </div>
-            <div class="calc-stat is-profit">
-              <span>Net Profit / Sheet</span>
+            <div class="kpi is-profit">
+              <span>Net Profit</span>
               <strong id="out-profit">$45.50</strong>
             </div>
           </div>
 
-          <div class="calc-visual-wrap">
-            <div class="calc-sheet-mock" id="calc-sheet-mock" aria-label="Visual sheet packing preview"></div>
-            <p class="calc-note">Includes 10 mm sheet margin + 2 mm safe clearance inside the dashed border.</p>
+          <div class="sheet-sim-wrap">
+            <div class="sheet-sim" id="calc-sheet-mock" aria-label="Live sheet layout grid preview"></div>
+            <p class="sim-caption">Accounts for 10 mm sheet margin + 2 mm safe clearance inside the dashed cut border.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Samples Gallery -->
-    <section id="samples" class="samples-section" aria-labelledby="samples-heading">
-      <div class="section-head">
-        <div>
-          <div class="section-kicker">Real Generated Output</div>
-          <h2 id="samples-heading">Output Samples Gallery</h2>
-          <p class="section-sub">
-            Click any card to inspect full resolution. Toggle <strong>Vinyl Finish</strong> to preview Matte, Glossy, or Holographic lamination just like inside the desktop canvas.
-          </p>
+    <!-- Releases & FAQ Split -->
+    <section id="releases" class="split-info" aria-labelledby="releases-heading">
+      <div class="info-col">
+        <div class="section-header">
+          <div>
+            <span class="section-label">Release History</span>
+            <h2 id="releases-heading">Latest Updates</h2>
+          </div>
+          <a class="btn btn-outline btn-sm" href="https://github.com/Iamsahiltu/sticker/releases" target="_blank" rel="noopener">Releases &rarr;</a>
+        </div>
+        <div class="release-stack">
+          <div class="rel-row is-latest">
+            <span class="rel-tag">v2.6.0</span>
+            <div>
+              <strong>Re-Editable Text &amp; Custom Shape Stickers</strong>
+              <p>Double-click or right-click added text or shape stickers on the canvas or photo list to edit any setting anytime.</p>
+            </div>
+          </div>
+          <div class="rel-row">
+            <span class="rel-tag">v2.5.1</span>
+            <div>
+              <strong>Shape Studio Undo, Drag, Zoom &amp; Border-Only</strong>
+              <p>40-step Undo (<code>Ctrl+Z</code>), drag-to-pan, scroll zoom, Whole / Border Only / Photo Only styles, and smart launcher.</p>
+            </div>
+          </div>
+          <div class="rel-row">
+            <span class="rel-tag">v2.4.0</span>
+            <div>
+              <strong>URL, Pinterest &amp; Ctrl+V Importer</strong>
+              <p>Import directly from image URLs, public Pinterest pin links, or clipboard images from Google Photos &amp; Chrome.</p>
+            </div>
+          </div>
+          <div class="rel-row">
+            <span class="rel-tag">v2.3.0</span>
+            <div>
+              <strong>Custom Shape &amp; Logo Badge Studios</strong>
+              <p>13 customizable shapes plus circular badges with auto-trimmed logos and centered top &amp; bottom curved arcs.</p>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="gallery-toolbar">
-        <div class="filter-group" role="group" aria-label="Filter samples by category">
-          <button type="button" class="chip is-active" data-filter="all" aria-pressed="true">All (7)</button>
-          <button type="button" class="chip" data-filter="sheets" aria-pressed="false">Die-Cut Sheets</button>
-          <button type="button" class="chip" data-filter="cutlines" aria-pressed="false">Cutlines &amp; SVG</button>
-          <button type="button" class="chip" data-filter="artwork" aria-pressed="false">Labels &amp; Artwork</button>
-        </div>
-        <div class="finish-group" role="group" aria-label="Vinyl finish preview mode">
-          <span class="finish-label">Vinyl Finish:</span>
-          <button type="button" class="chip is-active" data-finish-btn="normal" aria-pressed="true">Normal</button>
-          <button type="button" class="chip" data-finish-btn="matte" aria-pressed="false">Matte</button>
-          <button type="button" class="chip" data-finish-btn="glossy" aria-pressed="false">Glossy</button>
-          <button type="button" class="chip" data-finish-btn="holo" aria-pressed="false">Holographic</button>
-        </div>
-      </div>
-
-      <div id="samples-grid" class="samples-grid" data-finish="normal">
-        <article class="sample-card" data-category="sheets">
-          <button
-            type="button"
-            class="sample-media"
-            data-lightbox
-            data-full="./samples/diecut-mixed-sheet.webp?v=2.3"
-            data-title="Mixed Die-Cut Sticker Sheet (v2.6 Engine)"
-            data-spec="12&times;18 in &middot; Multi-design &middot; Registration Marks"
-            data-desc="Mixed character stickers, rotated Code 39 barcode, and Custom Logo Circle Badge packed with accurate outer magenta cut contours."
-          >
-            <img src="./samples/diecut-mixed-sheet.webp?v=2.3" alt="Mixed die-cut contour sticker sheet sample" loading="lazy" width="960" height="1440" />
-            <span class="sample-zoom-hint">Inspect</span>
-          </button>
-          <div class="sample-body">
-            <div class="sample-meta">
-              <span class="sample-pill is-magenta">Die-Cut Sheet</span>
-              <span class="sample-spec">Multi-design</span>
-            </div>
-            <h3>Mixed Die-Cut Contour Sheet</h3>
-            <p>Character cutouts, rotated Code 39 barcode, and Custom Logo Circle Badge with smooth outer magenta cutlines.</p>
-            <div class="sample-actions">
-              <button type="button" class="sample-link" data-lightbox data-full="./samples/diecut-mixed-sheet.webp?v=2.3" data-title="Mixed Die-Cut Sticker Sheet (v2.6 Engine)" data-spec="12&times;18 in &middot; Multi-design &middot; Registration Marks" data-desc="Mixed character stickers, rotated Code 39 barcode, and Custom Logo Circle Badge packed with accurate outer magenta cut contours.">Open Preview</button>
-            </div>
-          </div>
-        </article>
-
-        <article class="sample-card" data-category="sheets">
-          <button
-            type="button"
-            class="sample-media"
-            data-lightbox
-            data-full="./samples/sheet-12x18-grid.webp"
-            data-title="12&times;18&quot; Production Sheet (4&times;4)"
-            data-spec="12&times;18 in &middot; 16-Up &middot; Plotter Marks"
-            data-desc="Auto-packed 16-up sticker sheet with corner L-shaped plotter registration marks and uniform die-cut contours."
-          >
-            <img src="./samples/sheet-12x18-grid.webp" alt="12x18 auto-packed 4x4 sticker sheet with corner registration marks" loading="lazy" width="900" height="1350" />
-            <span class="sample-zoom-hint">Inspect</span>
-          </button>
-          <div class="sample-body">
-            <div class="sample-meta">
-              <span class="sample-pill">Print &amp; Cut</span>
-              <span class="sample-spec">12&times;18 in &middot; 4&times;4</span>
-            </div>
-            <h3>12&times;18&quot; Production Grid Sheet</h3>
-            <p>Auto-aligned 16-up press sheet with corner L-shaped optical registration marks for accurate cutting.</p>
-            <div class="sample-actions">
-              <button type="button" class="sample-link" data-lightbox data-full="./samples/sheet-12x18-grid.webp" data-title="12&times;18&quot; Production Sheet (4&times;4)" data-spec="12&times;18 in &middot; 16-Up &middot; Plotter Marks" data-desc="Auto-packed 16-up sticker sheet with corner L-shaped plotter registration marks and uniform die-cut contours.">Open Preview</button>
-            </div>
-          </div>
-        </article>
-
-        <article class="sample-card" data-category="cutlines">
-          <button
-            type="button"
-            class="sample-media is-dark"
-            data-lightbox
-            data-full="./samples/sticker_cutlines.svg"
-            data-title="Vector SVG Cutlines Output"
-            data-spec="Vector SVG &middot; 37 KB"
-            data-desc="Scalable, lossless vector cut paths ready for Illustrator, CorelDRAW, Silhouette, Cricut, or commercial vinyl plotters."
-          >
-            <img src="./samples/sticker_cutlines.svg" alt="Vector SVG die-cut contour lines output" loading="lazy" width="800" height="1100" />
-            <span class="sample-zoom-hint">Inspect SVG</span>
-          </button>
-          <div class="sample-body">
-            <div class="sample-meta">
-              <span class="sample-pill is-magenta">Vector SVG</span>
-              <span class="sample-spec">Lossless &middot; 37 KB</span>
-            </div>
-            <h3>Plotter-Ready Vector Cutlines</h3>
-            <p>Clean closed polyline/vector cut paths exported as standard SVG or dual-layer KissCut / DieCut SVG.</p>
-            <div class="sample-actions">
-              <a class="sample-link" href="./samples/sticker_cutlines.svg" download="sticker_cutlines.svg">Download .SVG</a>
-            </div>
-          </div>
-        </article>
-
-        <article class="sample-card" data-category="cutlines">
-          <button
-            type="button"
-            class="sample-media"
-            data-lightbox
-            data-full="./samples/cutline-6up-proof.webp"
-            data-title="6-Up Contour Proof Sheet"
-            data-spec="Contour Proof &middot; Registration Marks"
-            data-desc="Quick 6-up proofing sheet showing bold outer die-cut contours and corner registration marks before committing a full print run."
-          >
-            <img src="./samples/cutline-6up-proof.webp" alt="6-up sticker contour proof sheet" loading="lazy" width="900" height="1272" />
-            <span class="sample-zoom-hint">Inspect</span>
-          </button>
-          <div class="sample-body">
-            <div class="sample-meta">
-              <span class="sample-pill is-magenta">Proof Sheet</span>
-              <span class="sample-spec">6-Up &middot; Marks</span>
-            </div>
-            <h3>6-Up Contour Proof Layout</h3>
-            <p>Fast proofing layout with bold offset cutlines and corner registration marks to verify margins.</p>
-            <div class="sample-actions">
-              <button type="button" class="sample-link" data-lightbox data-full="./samples/cutline-6up-proof.webp" data-title="6-Up Contour Proof Sheet" data-spec="Contour Proof &middot; Registration Marks" data-desc="Quick 6-up proofing sheet showing bold outer die-cut contours and corner registration marks before committing a full print run.">Open Preview</button>
-            </div>
-          </div>
-        </article>
-
-        <article class="sample-card" data-category="sheets">
-          <button
-            type="button"
-            class="sample-media"
-            data-lightbox
-            data-full="./samples/artwork-only-sheet.webp"
-            data-title="Artwork-Only Sheet (5&times;5 Grid)"
-            data-spec="12&times;18 in &middot; Artwork Layer"
-            data-desc="Clean artwork-only layer exported separately from cutlines for RIP printers and two-pass print-then-cut workflows."
-          >
-            <img src="./samples/artwork-only-sheet.webp" alt="Artwork-only 5x5 packed sticker sheet without visible cutlines" loading="lazy" width="900" height="1350" />
-            <span class="sample-zoom-hint">Inspect</span>
-          </button>
-          <div class="sample-body">
-            <div class="sample-meta">
-              <span class="sample-pill">Artwork PDF</span>
-              <span class="sample-spec">12&times;18 in &middot; 5&times;5</span>
-            </div>
-            <h3>Artwork-Only Print Layer</h3>
-            <p>Clean high-density 25-up print layer without visible cutlines, paired with matching cutline PDF/SVG/DXF.</p>
-            <div class="sample-actions">
-              <button type="button" class="sample-link" data-lightbox data-full="./samples/artwork-only-sheet.webp" data-title="Artwork-Only Sheet (5&times;5 Grid)" data-spec="12&times;18 in &middot; Artwork Layer" data-desc="Clean artwork-only layer exported separately from cutlines for RIP printers and two-pass print-then-cut workflows.">Open Preview</button>
-            </div>
-          </div>
-        </article>
-
-        <article class="sample-card" data-category="artwork">
-          <button
-            type="button"
-            class="sample-media is-checker"
-            data-lightbox
-            data-checker="true"
-            data-full="./samples/enhanced-artwork.webp"
-            data-title="Background-Removed &amp; Enhanced Artwork"
-            data-spec="Transparent RGBA &middot; Enhancer FX"
-            data-desc="Clean transparent cutout processed for sticker printing—displayed over a checkerboard to verify edge cleanup and alpha removal."
-          >
-            <img src="./samples/enhanced-artwork.webp" alt="Transparent background-removed character artwork sample over checkerboard" loading="lazy" width="720" height="798" />
-            <span class="sample-zoom-hint">Inspect</span>
-          </button>
-          <div class="sample-body">
-            <div class="sample-meta">
-              <span class="sample-pill is-green">BG Removed</span>
-              <span class="sample-spec">RGBA Alpha</span>
-            </div>
-            <h3>Clean Cutout &amp; FX Enhancement</h3>
-            <p>Background-removed sticker subject with feathered edge cleanup, ready for automatic die-cut contour tracing.</p>
-            <div class="sample-actions">
-              <button type="button" class="sample-link" data-lightbox data-checker="true" data-full="./samples/enhanced-artwork.webp" data-title="Background-Removed &amp; Enhanced Artwork" data-spec="Transparent RGBA &middot; Enhancer FX" data-desc="Clean transparent cutout processed for sticker printing—displayed over a checkerboard to verify edge cleanup and alpha removal.">Open Preview</button>
-            </div>
-          </div>
-        </article>
-
-        <article class="sample-card is-wide" data-category="artwork">
-          <button
-            type="button"
-            class="sample-media"
-            data-lightbox
-            data-full="./samples/text-gradient-labels.webp"
-            data-title="Custom Text &amp; Gradient Die-Cut Labels"
-            data-spec="System Fonts &middot; Re-Editable &middot; Contour Offset"
-            data-desc="Custom text sticker labels generated with installed Windows fonts, solid and gradient fills, dark outlines, and matching outer magenta die-cut contours."
-          >
-            <img src="./samples/text-gradient-labels.webp" alt="Custom text and gradient die-cut sticker labels with magenta outlines" loading="lazy" width="960" height="101" />
-            <span class="sample-zoom-hint">Inspect</span>
-          </button>
-          <div class="sample-body">
-            <div class="sample-meta">
-              <span class="sample-pill is-green">Text &amp; Labels</span>
-              <span class="sample-spec">Re-Editable &middot; Gradient Fill</span>
-            </div>
-            <h3>Custom Typography &amp; Gradient Sticker Labels</h3>
-            <p>Create bold name decals and multi-line gradient stickers using any Windows font—and double-click anytime to edit text, font, colors, or outline.</p>
-            <div class="sample-actions">
-              <button type="button" class="sample-link" data-lightbox data-full="./samples/text-gradient-labels.webp" data-title="Custom Text &amp; Gradient Die-Cut Labels" data-spec="System Fonts &middot; Re-Editable &middot; Contour Offset" data-desc="Custom text sticker labels generated with installed Windows fonts, solid and gradient fills, dark outlines, and matching outer magenta die-cut contours.">Open Preview</button>
-            </div>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <!-- Features -->
-    <section id="features" class="features-section" aria-labelledby="features-heading">
-      <div class="section-head">
-        <div>
-          <div class="section-kicker">Everything Built In &middot; v2.6.0</div>
-          <h2 id="features-heading">Complete Print-Shop Feature Set</h2>
-          <p class="section-sub">
-            Click <strong>Read more</strong> on any tool below to inspect how it works inside the desktop app.
-          </p>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="toggle-all-features">Expand All</button>
-      </div>
-
-      <div class="grid">
-        <div class="card">
-          <h3>Canvas, Layout &amp; Picker</h3>
-          <div class="feature-list">
-            <details class="feature-item">
-              <summary><span class="feature-title">Auto-Packing &amp; Safe Border Gap</span><span class="read-more">Read more</span></summary>
-              <p>Automatically packs mixed-size stickers across multiple sheets (A4, A3, 12&times;18&quot;, Letter, or Custom mm) with 90&deg; auto-rotation, corner registration marks, and a guaranteed &ge; 2 mm gap inside the dashed safe-margin border.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">Detailed Dark Image Picker</span><span class="read-more">Read more</span></summary>
-              <p>Virtual-thread thumbnail grid &amp; list browser with OneDrive-aware Quick Access (Desktop, Pictures, Downloads, Documents), dead system-folder filtering, format filters, sorting (Name, Newest, Size, Type), folder counts, and a 300 DPI print-size card.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">Sheet Presets &amp; Templates</span><span class="read-more">Read more</span></summary>
-              <p>Apply 6 built-in print-shop presets (such as 12&times;18 Glossy Die-Cut and A4 Holographic Badges) in one click—setting size, DPI, spacing, margin, offset, registration marks, and finish—or save your own custom presets.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">Vinyl Finish &amp; Rulers</span><span class="read-more">Read more</span></summary>
-              <p>Preview sheets in Normal, Matte, Glossy, or Holographic lamination with live mm rulers, zoom-to-cursor, snap-to-guide lines, interactive corner resize handles, and an exact Layers X/Y/W/H inspector.</p>
-            </details>
+      <div id="faq" class="info-col" aria-labelledby="faq-heading">
+        <div class="section-header">
+          <div>
+            <span class="section-label">Support &amp; Compatibility</span>
+            <h2 id="faq-heading">FAQ</h2>
           </div>
         </div>
-
-        <div class="card">
-          <h3>Creative Studios &amp; Import</h3>
-          <div class="feature-list">
-            <details class="feature-item">
-              <summary><span class="feature-title">Re-Editable Custom Shape Studio</span><span class="read-more">Read more</span></summary>
-              <p>Create solid shapes, hollow <strong>Border Only</strong> outlines, or cropped photo stickers across 13 shapes (Rectangle, Square, Circle, Oval, Triangle, Diamond, Pentagon, Hexagon, Octagon, Star, Heart, Custom Polygon) with drag-to-pan, scroll zoom, 40-step Undo, and double-click re-editing.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">Custom Logo / Circle Badge Studio</span><span class="read-more">Read more</span></summary>
-              <p>Design circular brand badges with top &amp; bottom curved arc text centered inside the ring band, any Windows font, #HEX color pickers, and a center logo/image with automatic transparent padding trim and 40–220% scale.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">Import URL, Pinterest &amp; Ctrl+V</span><span class="read-more">Read more</span></summary>
-              <p>Import directly from image URLs or public Pinterest pin links (<code>pinterest.com/pin/…</code>, <code>pin.it/…</code>), or copy any picture from Google Photos, Pinterest, or Chrome and press <code>Ctrl+V</code> to drop it straight onto your sheet.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">Re-Editable Gradient Text, BG Cut &amp; FX</span><span class="read-more">Read more</span></summary>
-              <p>Multi-line gradient text labels (double-click or right-click anytime to edit), live Before/After Background Remover with tolerance &amp; feathering, Enhancer FX presets (Auto HD, Vivid Pop, Sticker Glow), and 24-color + #HEX picker.</p>
-            </details>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3>QR, Barcodes, Export &amp; Security</h3>
-          <div class="feature-list">
-            <details class="feature-item">
-              <summary><span class="feature-title">QR Image + Text + Wi-Fi/Online Share</span><span class="read-more">Read more</span></summary>
-              <p>Generate scannable QR stickers with both a center image and caption text for Image Links, URLs, tel:, SMS, WhatsApp, Email, and Wi-Fi. Includes built-in <strong>Host on Wi-Fi</strong> viewer server and <strong>Upload Online</strong> public link generation.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">Code 39 Barcode Sticker Studio</span><span class="read-more">Read more</span></summary>
-              <p>ISO/IEC 16388 compliant Code 39 barcodes supporting all 44 characters (including $, /, +, %) with 12&times; symmetrical quiet zones, pixel-sharp non-anti-aliased bars, adjustable bar height, optional caption, and live scannable preview.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">Auto-Preflight &amp; Vector Exports</span><span class="read-more">Read more</span></summary>
-              <p>Runs preflight automatically before DXF, SVG, and PDF exports to flag low DPI, margin intrusions, or overlaps. Exports Print &amp; Cut PDF, Artwork PDF, Cutlines PDF, Dual-Layer KissCut/DieCut SVG, DXF, PNG, JPG, BMP, ZIP, and Job Tickets.</p>
-            </details>
-            <details class="feature-item">
-              <summary><span class="feature-title">In-App Updater &amp; AES-256 Security</span><span class="read-more">Read more</span></summary>
-              <p>Checks GitHub Releases automatically, displays a short changelog banner with one-click <strong>Update Now</strong> and SHA-256 verification. Projects (.ssp) and machine-bound licenses use AES-256-GCM + PBKDF2 encryption, and seller KeyGen stays isolated from the release JAR.</p>
-            </details>
-          </div>
+        <div class="faq-stack">
+          <details class="bento-details">
+            <summary><span class="faq-q">Do I need Java installed to run the Windows app?</span><span class="more-label">Read more</span></summary>
+            <p>No—download <code>StickerStudioPro-Windows-x64.zip</code> from GitHub Releases for a standalone Windows <code>.exe</code>. If running from source, JDK 21+ works cleanly.</p>
+          </details>
+          <details class="bento-details">
+            <summary><span class="faq-q">Which plotters and design tools support the exports?</span><span class="more-label">Read more</span></summary>
+            <p>Exported PDF, SVG (including dual-layer KissCut / DieCut SVG), and AutoCAD DXF files open cleanly in Cricut, Silhouette Studio, Illustrator, CorelDRAW, and commercial vinyl plotters.</p>
+          </details>
+          <details class="bento-details">
+            <summary><span class="faq-q">How does QR "Image Link" open a photo when scanned?</span><span class="more-label">Read more</span></summary>
+            <p>Pick an image inside the QR dialog and click <strong>Host on Wi-Fi</strong> (instant local viewer on your Wi-Fi) or <strong>Upload Online</strong> (short public link) while printing your center logo and caption on the sticker.</p>
+          </details>
+          <details class="bento-details">
+            <summary><span class="faq-q">Can I edit text or shape stickers after placing them?</span><span class="more-label">Read more</span></summary>
+            <p>Yes! In v2.6.0+, double-click or right-click any added text or shape sticker on the canvas or sidebar list to open its studio with all previous settings intact.</p>
+          </details>
         </div>
       </div>
     </section>
 
-    <!-- Release Timeline -->
-    <section id="changelog" class="changelog-section" aria-labelledby="changelog-heading">
-      <div class="section-head">
-        <div>
-          <div class="section-kicker">Active Releases</div>
-          <h2 id="changelog-heading">Recent Updates</h2>
-        </div>
-        <a class="btn btn-ghost btn-sm" href="https://github.com/Iamsahiltu/sticker/releases" target="_blank" rel="noopener">All Releases &rarr;</a>
-      </div>
-      <div class="timeline">
-        <div class="timeline-item is-latest">
-          <span class="tl-ver">v2.6.0</span>
-          <div class="tl-body">
-            <strong>Re-Editable Text &amp; Custom Shape Stickers</strong>
-            <p>Double-click or right-click any added text or shape sticker on the canvas or sidebar list to edit text, font, colors, shape, style, zoom, or drag position anytime.</p>
-          </div>
-        </div>
-        <div class="timeline-item">
-          <span class="tl-ver">v2.5.1</span>
-          <div class="tl-body">
-            <strong>Shape Studio Undo, Drag, Zoom &amp; Border-Only Shapes</strong>
-            <p>40-step Undo (<code>Ctrl+Z</code>), drag-to-pan, scroll-to-zoom, Whole Shape / Border Only / Photo Only styles, updated F1 shortcuts, and instant smart launcher.</p>
-          </div>
-        </div>
-        <div class="timeline-item">
-          <span class="tl-ver">v2.4.0</span>
-          <div class="tl-body">
-            <strong>URL, Pinterest &amp; Ctrl+V Importer</strong>
-            <p>Import from image links, public Pinterest pins, or clipboard paste from Google Photos and browsers.</p>
-          </div>
-        </div>
-        <div class="timeline-item">
-          <span class="tl-ver">v2.3.0</span>
-          <div class="tl-body">
-            <strong>Custom Shape Studio (13 Shapes) &amp; Logo Badge Studio</strong>
-            <p>Blank or photo-cropped custom shapes plus circular badges with auto-trimmed center logos and centered top/bottom arcs.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- FAQ -->
-    <section id="faq" class="faq-section" aria-labelledby="faq-heading">
-      <div class="section-head">
-        <div>
-          <div class="section-kicker">Common Questions</div>
-          <h2 id="faq-heading">Frequently Asked Questions</h2>
-        </div>
-      </div>
-      <div class="faq-grid">
-        <details class="feature-item">
-          <summary><span class="feature-title">Do I need Java installed to run Sticker Studio Pro?</span><span class="read-more">Read more</span></summary>
-          <p>No—download <code>StickerStudioPro-Windows-x64.zip</code> from GitHub Releases for a standalone Windows <code>.exe</code> with everything bundled. If running from source or <code>.jar</code>, JDK 21+ works cleanly.</p>
-        </details>
-        <details class="feature-item">
-          <summary><span class="feature-title">Which vinyl cutters and plotters work with the exports?</span><span class="read-more">Read more</span></summary>
-          <p>Exported PDF, SVG (including dual-layer KissCut / DieCut SVG), and AutoCAD DXF files work directly with Cricut Design Space, Silhouette Studio, Adobe Illustrator, CorelDRAW, and commercial RIP plotters.</p>
-        </details>
-        <details class="feature-item">
-          <summary><span class="feature-title">How does QR "Image Link" open a photo when scanned?</span><span class="read-more">Read more</span></summary>
-          <p>Choose an image in the QR Code dialog and click <strong>Host on Wi-Fi</strong> (instant local viewer on your Wi-Fi) or <strong>Upload Online</strong> (short public URL). Scanning opens the full photo while keeping your center image and caption on the printed sticker.</p>
-        </details>
-        <details class="feature-item">
-          <summary><span class="feature-title">Can I edit a text or shape sticker after adding it?</span><span class="read-more">Read more</span></summary>
-          <p>Yes! Starting in v2.6.0, double-click or right-click any added text or shape sticker on the canvas or sidebar list to re-open its studio with all previous settings intact.</p>
-        </details>
-      </div>
-    </section>
-
-    <!-- Quick Start -->
-    <section id="quickstart" class="quickstart" aria-labelledby="qs-heading">
+    <!-- Terminal Quickstart -->
+    <section id="quickstart" class="quickstart-band" aria-labelledby="qs-heading">
       <div>
-        <h2 id="qs-heading">Run Locally from Source on Windows</h2>
-        <p>
-          Clone the repository and launch directly. After the first compile, the launcher skips recompiling automatically for instant startup.
-        </p>
+        <span class="section-label">Run From Source</span>
+        <h2 id="qs-heading">Build &amp; Launch Locally on Windows</h2>
+        <p>Clone the repository and run the launcher script. Repeat launches skip compilation automatically unless source files changed.</p>
       </div>
-      <div class="code-box">
+      <div class="terminal-box">
         <button type="button" class="copy-btn" id="copy-cmd" aria-label="Copy quickstart commands">Copy</button>
         <pre id="quickstart-cmd">git clone https://github.com/Iamsahiltu/sticker.git
 cd sticker
@@ -620,14 +560,14 @@ cd sticker
     <div class="footer-inner">
       <span>Sticker Studio Pro v2.6.0 &middot; Pure Java Desktop Application</span>
       <div class="footer-links">
-        <a href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">Source Code</a>
-        <a href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">Latest Release</a>
-        <a href="#top">Back to top &uarr;</a>
+        <a href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">Downloads</a>
+        <a href="#top">Back to Top &uarr;</a>
       </div>
     </div>
   </footer>
 
-  <!-- Native Accessible Dialog Lightbox -->
+  <!-- Accessible Native Lightbox Dialog -->
   <dialog id="sample-lightbox" class="lightbox" aria-labelledby="lb-title">
     <div class="lightbox-head">
       <div>
@@ -642,13 +582,13 @@ cd sticker
     <div class="lightbox-foot">
       <p id="lb-desc"></p>
       <div class="lightbox-nav">
-        <button type="button" class="btn btn-secondary btn-sm" id="lb-prev">&larr; Prev</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="lb-next">Next &rarr;</button>
-        <a class="btn btn-primary btn-sm" id="lb-download" href="#" download>Download</a>
+        <button type="button" class="btn btn-outline btn-sm" id="lb-prev">&larr; Prev</button>
+        <button type="button" class="btn btn-outline btn-sm" id="lb-next">Next &rarr;</button>
+        <a class="btn btn-solid btn-sm" id="lb-download" href="#" download>Download</a>
       </div>
     </div>
   </dialog>
 
-  <script src="./app.js?v=2.6" defer></script>
+  <script src="./app.js?v=3.0" defer></script>
 </body>
 </html>
