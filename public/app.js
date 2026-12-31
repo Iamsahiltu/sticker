@@ -234,10 +234,14 @@
   const cmykPdfOps = document.getElementById("cmyk-pdf-ops");
   const cmykCanvas = document.getElementById("cmyk-canvas");
   const cmykModeBtns = Array.from(document.querySelectorAll("[data-cmyk-mode]"));
+  const cmykBgToggle = document.getElementById("cmyk-bg-toggle");
+  const cmykBgTol = document.getElementById("cmyk-bg-tol");
+  const cmykBgTolVal = document.getElementById("cmyk-bg-tol-val");
   const cmykCutToggle = document.getElementById("cmyk-cut-toggle");
   const cmykVinylToggle = document.getElementById("cmyk-vinyl-toggle");
   const cmykFileUpload = document.getElementById("cmyk-file-upload");
   const cmykResetBtn = document.getElementById("cmyk-reset-sample");
+  const cmykSolidSampleBtn = document.getElementById("cmyk-sample-solid");
   const cmykCanvasStatus = document.getElementById("cmyk-canvas-status");
 
   function rgbToCmyk(r, g, b) {
@@ -342,11 +346,145 @@
     }
   }
 
+  let cmykRawData = null;
   let cmykSourceData = null;
   let cmykSourceW = 420;
   let cmykSourceH = 420;
   let activeCmykMode = "cmyk";
   let sourceLabel = "enhanced-artwork.webp";
+  let lastBgInfo = { state: "transparent", removedPct: 0 };
+
+  // Matches StickerEngine.removeBackground: border flood-fill + 1px feathering (only runs when image has no BG removed yet)
+  function processSourceWithBgRemover() {
+    if (!cmykRawData) return;
+    const w = cmykSourceW;
+    const h = cmykSourceH;
+    const raw = cmykRawData.data;
+    const totalPx = w * h;
+
+    let transparentPx = 0;
+    for (let i = 3; i < raw.length; i += 4) {
+      if (raw[i] <= 24) transparentPx++;
+    }
+
+    const alreadyTransparent = transparentPx > totalPx * 0.05;
+    const bgEnabled = Boolean(cmykBgToggle && cmykBgToggle.checked);
+    const tol = cmykBgTol ? Math.max(8, Math.min(80, Number(cmykBgTol.value) || 32)) : 32;
+    if (cmykBgTolVal) cmykBgTolVal.textContent = String(tol);
+
+    const tolPill = cmykBgTol && cmykBgTol.closest ? cmykBgTol.closest(".tol-pill") : null;
+    if (tolPill) tolPill.classList.toggle("is-idle", alreadyTransparent || !bgEnabled);
+
+    const copy = new Uint8ClampedArray(raw);
+    if (alreadyTransparent) {
+      cmykSourceData = { data: copy, width: w, height: h };
+      lastBgInfo = { state: "already-cut", removedPct: 0 };
+      return;
+    }
+
+    if (!bgEnabled) {
+      cmykSourceData = { data: copy, width: w, height: h };
+      lastBgInfo = { state: "opaque-off", removedPct: 0 };
+      return;
+    }
+
+    const cornerIndices = [0, w - 1, (h - 1) * w, h * w - 1];
+    let sumR = 0, sumG = 0, sumB = 0, opaqueCorners = 0;
+    for (let c = 0; c < cornerIndices.length; c++) {
+      const idx = cornerIndices[c] * 4;
+      if (raw[idx + 3] > 20) {
+        sumR += raw[idx];
+        sumG += raw[idx + 1];
+        sumB += raw[idx + 2];
+        opaqueCorners++;
+      }
+    }
+    const bgR = opaqueCorners > 0 ? Math.round(sumR / opaqueCorners) : 255;
+    const bgG = opaqueCorners > 0 ? Math.round(sumG / opaqueCorners) : 255;
+    const bgB = opaqueCorners > 0 ? Math.round(sumB / opaqueCorners) : 255;
+
+    const visited = new Uint8Array(totalPx);
+    const isBg = new Uint8Array(totalPx);
+    const queue = new Int32Array(totalPx);
+    let head = 0, tail = 0;
+    const tolSq = tol * tol * 3;
+
+    for (let x = 0; x < w; x++) {
+      queue[tail++] = x;
+      visited[x] = 1;
+      if (h > 1) {
+        const bIdx = (h - 1) * w + x;
+        queue[tail++] = bIdx;
+        visited[bIdx] = 1;
+      }
+    }
+    for (let y = 1; y < h - 1; y++) {
+      const lIdx = y * w;
+      queue[tail++] = lIdx;
+      visited[lIdx] = 1;
+      if (w > 1) {
+        const rIdx = y * w + (w - 1);
+        queue[tail++] = rIdx;
+        visited[rIdx] = 1;
+      }
+    }
+
+    let removedCount = 0;
+    while (head < tail) {
+      const p = queue[head++];
+      const i = p * 4;
+      const a = raw[i + 3];
+      const dr = raw[i] - bgR;
+      const dg = raw[i + 1] - bgG;
+      const db = raw[i + 2] - bgB;
+      if (a < 20 || (dr * dr + dg * dg + db * db) <= tolSq) {
+        isBg[p] = 1;
+        removedCount++;
+        const x = p % w;
+        const y = (p - x) / w;
+        if (x > 0 && !visited[p - 1]) { visited[p - 1] = 1; queue[tail++] = p - 1; }
+        if (x + 1 < w && !visited[p + 1]) { visited[p + 1] = 1; queue[tail++] = p + 1; }
+        if (y > 0 && !visited[p - w]) { visited[p - w] = 1; queue[tail++] = p - w; }
+        if (y + 1 < h && !visited[p + w]) { visited[p + w] = 1; queue[tail++] = p + w; }
+      }
+    }
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        const i = p * 4;
+        if (isBg[p]) {
+          copy[i] = 0;
+          copy[i + 1] = 0;
+          copy[i + 2] = 0;
+          copy[i + 3] = 0;
+        } else {
+          let bgNeighbors = 0;
+          if (x > 0 && isBg[p - 1]) bgNeighbors++;
+          if (x + 1 < w && isBg[p + 1]) bgNeighbors++;
+          if (y > 0 && isBg[p - w]) bgNeighbors++;
+          if (y + 1 < h && isBg[p + w]) bgNeighbors++;
+          if (bgNeighbors > 0) {
+            copy[i + 3] = Math.max(0, Math.round(copy[i + 3] * (1.0 - bgNeighbors * 0.16)));
+          }
+        }
+      }
+    }
+
+    cmykSourceData = { data: copy, width: w, height: h };
+    lastBgInfo = { state: "removed", removedPct: Math.round((removedCount * 100) / totalPx) };
+  }
+
+  function updateCanvasStatusMessage() {
+    if (!cmykCanvasStatus) return;
+    if (lastBgInfo.state === "removed") {
+      cmykCanvasStatus.textContent = `BG removed (${lastBgInfo.removedPct}% backdrop cleared) + CutContour traced \u2022 ${sourceLabel}`;
+    } else if (lastBgInfo.state === "opaque-off") {
+      cmykCanvasStatus.textContent = `No transparency yet (solid backdrop) — toggle Remove BG to cut out & trace /CutContour \u2022 ${sourceLabel}`;
+    } else {
+      cmykCanvasStatus.textContent = `Already transparent cutout (original alpha preserved) \u2022 Click pixels to sample C/M/Y/K \u2022 ${sourceLabel}`;
+    }
+  }
 
   function dilateMask(src, w, h, radius) {
     const tmp = new Uint8Array(w * h);
@@ -490,14 +628,13 @@
     octx.drawImage(imgEl, 0, 0, w, h);
 
     try {
-      cmykSourceData = octx.getImageData(0, 0, w, h);
+      cmykRawData = octx.getImageData(0, 0, w, h);
       cmykSourceW = w;
       cmykSourceH = h;
       sourceLabel = label;
+      processSourceWithBgRemover();
       renderCmykCanvas();
-      if (cmykCanvasStatus) {
-        cmykCanvasStatus.textContent = `Click anywhere on the artwork to sample exact C/M/Y/K plates \u2022 Active: ${label} (${w}\u00d7${h}px)`;
-      }
+      updateCanvasStatusMessage();
     } catch {
       drawProceduralFallbackSticker();
     }
@@ -524,11 +661,59 @@
     octx.fillText("CMYK", 210, 204);
     octx.font = "700 22px Segoe UI, sans-serif";
     octx.fillText("STUDIO v2.7", 210, 240);
-    cmykSourceData = octx.getImageData(0, 0, 420, 420);
+    cmykRawData = octx.getImageData(0, 0, 420, 420);
     cmykSourceW = 420;
     cmykSourceH = 420;
     sourceLabel = "Built-in CMYK Vector Proof";
+    processSourceWithBgRemover();
     renderCmykCanvas();
+    updateCanvasStatusMessage();
+  }
+
+  function drawSolidBgDemoPhoto() {
+    if (!cmykCanvas) return;
+    const off = document.createElement("canvas");
+    off.width = 420;
+    off.height = 420;
+    const octx = off.getContext("2d");
+    // Opaque studio backdrop (#dce7f5) to demonstrate border-connected BG removal
+    octx.fillStyle = "#dce7f5";
+    octx.fillRect(0, 0, 420, 420);
+
+    // Bold die-cut rocket/crest badge with pure black keyline + interior pure white crest
+    octx.beginPath();
+    octx.arc(210, 210, 134, 0, Math.PI * 2);
+    const grad = octx.createLinearGradient(85, 85, 335, 335);
+    grad.addColorStop(0, "#1d4ed8");
+    grad.addColorStop(0.55, "#db1b88");
+    grad.addColorStop(1, "#e11d48");
+    octx.fillStyle = grad;
+    octx.fill();
+    octx.lineWidth = 10;
+    octx.strokeStyle = "#000000";
+    octx.stroke();
+
+    // Pure white inner highlight & star silhouette (preserved by flood-fill BG remover)
+    octx.beginPath();
+    octx.arc(210, 210, 62, 0, Math.PI * 2);
+    octx.fillStyle = "#ffffff";
+    octx.fill();
+
+    octx.fillStyle = "#000000";
+    octx.font = "800 30px Segoe UI, sans-serif";
+    octx.textAlign = "center";
+    octx.fillText("INK", 210, 206);
+    octx.fillStyle = "#db1b88";
+    octx.font = "800 18px Segoe UI, sans-serif";
+    octx.fillText("CUT DEMO", 210, 232);
+
+    cmykRawData = octx.getImageData(0, 0, 420, 420);
+    cmykSourceW = 420;
+    cmykSourceH = 420;
+    sourceLabel = "Solid-BG Demo Photo";
+    processSourceWithBgRemover();
+    renderCmykCanvas();
+    updateCanvasStatusMessage();
   }
 
   function loadDefaultSample() {
@@ -571,6 +756,22 @@
     });
   });
 
+  if (cmykBgToggle) {
+    cmykBgToggle.addEventListener("change", () => {
+      processSourceWithBgRemover();
+      renderCmykCanvas();
+      updateCanvasStatusMessage();
+    });
+  }
+
+  if (cmykBgTol) {
+    cmykBgTol.addEventListener("input", () => {
+      processSourceWithBgRemover();
+      renderCmykCanvas();
+      updateCanvasStatusMessage();
+    });
+  }
+
   if (cmykCutToggle) cmykCutToggle.addEventListener("change", renderCmykCanvas);
   if (cmykVinylToggle) {
     cmykVinylToggle.addEventListener("change", () => {
@@ -595,6 +796,7 @@
   }
 
   if (cmykResetBtn) cmykResetBtn.addEventListener("click", loadDefaultSample);
+  if (cmykSolidSampleBtn) cmykSolidSampleBtn.addEventListener("click", drawSolidBgDemoPhoto);
 
   if (cmykCanvas) {
     cmykCanvas.addEventListener("click", (e) => {

@@ -12,7 +12,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#f7f6f2" />
   <link rel="icon" type="image/png" href="./app_icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=3.2" />
+  <link rel="stylesheet" href="./styles.css?v=3.3" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -571,6 +571,15 @@
             </div>
 
             <div class="cmyk-stage-actions">
+              <label class="toggle-pill" for="cmyk-bg-toggle" title="Auto-remove solid background when uploaded art has no transparency">
+                <input id="cmyk-bg-toggle" type="checkbox" checked />
+                <span>Remove BG</span>
+              </label>
+              <label class="tol-pill" for="cmyk-bg-tol" title="Background removal color tolerance">
+                <span>Tol</span>
+                <input id="cmyk-bg-tol" type="range" min="8" max="75" value="32" aria-label="Background removal tolerance" />
+                <strong id="cmyk-bg-tol-val">32</strong>
+              </label>
               <label class="toggle-pill" for="cmyk-cut-toggle">
                 <input id="cmyk-cut-toggle" type="checkbox" checked />
                 <span>CutContour</span>
@@ -583,7 +592,8 @@
                 Upload Art
                 <input id="cmyk-file-upload" class="sr-only" type="file" accept="image/*" />
               </label>
-              <button type="button" class="btn btn-ghost btn-sm" id="cmyk-reset-sample">Sample</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="cmyk-reset-sample">Cutout</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="cmyk-sample-solid">Solid-BG Photo</button>
             </div>
           </div>
 
@@ -728,6 +738,6 @@ cd sticker
     </div>
   </dialog>
 
-  <script src="./app.js?v=3.2" defer></script>
+  <script src="./app.js?v=3.3" defer></script>
 </body>
 </html>
