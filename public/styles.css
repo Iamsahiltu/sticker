@@ -41,28 +41,32 @@
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --surface-page: #111318;
-  --surface-card: #1a1d24;
-  --surface-muted: #232732;
-  --surface-header: rgba(17, 19, 24, 0.86);
-  --surface-mat: #151820;
-  --grid-line: rgba(255, 255, 255, 0.045);
+  --brand-magenta: #f472b6;
+  --brand-cobalt: #38bdf8;
+  --brand-mint: #34d399;
 
-  --text-primary: #f3f5f8;
-  --text-secondary: #bec5d3;
-  --text-muted: #8e96a8;
+  --surface-page: #0c0e12;
+  --surface-card: #14171d;
+  --surface-muted: #1b2028;
+  --surface-header: rgba(12, 14, 18, 0.84);
+  --surface-mat: #0d1a1b;
+  --grid-line: rgba(255, 255, 255, 0.036);
 
-  --border-subtle: #2b303c;
-  --border-strong: #414759;
-  --accent-primary: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-soft: rgba(59, 130, 246, 0.16);
-  --magenta-soft: rgba(236, 72, 153, 0.16);
-  --mint-soft: rgba(46, 169, 127, 0.16);
-  --focus-ring: #68b2ff;
+  --text-primary: #f4f1ea;
+  --text-secondary: #bcc3d0;
+  --text-muted: #8b94a5;
 
-  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.35);
-  --shadow-lift: 0 24px 56px rgba(0, 0, 0, 0.55);
+  --border-subtle: #242934;
+  --border-strong: #394152;
+  --accent-primary: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --magenta-soft: rgba(244, 114, 182, 0.14);
+  --mint-soft: rgba(52, 211, 153, 0.14);
+  --focus-ring: #7dd3fc;
+
+  --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-lift: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 * {
@@ -245,7 +249,14 @@ body {
 }
 
 html[data-theme="dark"] .btn-solid {
-  background: var(--accent-primary);
+  background: #f3efe6;
+  color: #0d0f14;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+html[data-theme="dark"] .btn-solid:hover {
+  background: #ffffff;
+  opacity: 1;
 }
 
 .btn-solid:hover {
@@ -737,7 +748,8 @@ code {
 }
 
 html[data-theme="dark"] .filter-chip.is-active {
-  background: var(--accent-primary);
+  background: #f3efe6;
+  color: #0d0f14;
 }
 
 .samples-grid {
@@ -1667,4 +1679,135 @@ footer a:hover {
     scroll-behavior: auto !important;
     transition: none !important;
   }
+}
+
+/* ==========================================================================
+   Obsidian Pressroom & Cutting-Mat Enhancements (Dark Theme Only)
+   ========================================================================== */
+html[data-theme="dark"] body {
+  background-image:
+    radial-gradient(ellipse 75% 42% at 50% -6%, rgba(244, 114, 182, 0.085), transparent 62%),
+    radial-gradient(ellipse 55% 32% at 88% 8%, rgba(56, 189, 248, 0.075), transparent 58%),
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+}
+
+html[data-theme="dark"] .skip-link {
+  background: #f3efe6;
+  color: #0d0f14;
+}
+
+html[data-theme="dark"] .top-nav {
+  background: rgba(14, 17, 23, 0.84);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="dark"] .theme-dot {
+  background: #facc15;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.55);
+}
+
+html[data-theme="dark"] .accent-gradient {
+  background: linear-gradient(95deg, #38bdf8 0%, #f472b6 56%, #fde047 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html[data-theme="dark"] .hero-mat,
+html[data-theme="dark"] .bento-card,
+html[data-theme="dark"] .sample-tile,
+html[data-theme="dark"] .calc-panel,
+html[data-theme="dark"] .cmyk-panel,
+html[data-theme="dark"] .rel-row,
+html[data-theme="dark"] .quickstart-band {
+  border-color: var(--border-subtle);
+}
+
+html[data-theme="dark"] .bento-card.tone-magenta {
+  background: linear-gradient(180deg, rgba(244, 114, 182, 0.075) 0%, var(--surface-card) 46%);
+}
+
+html[data-theme="dark"] .bento-card.tone-cobalt {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.075) 0%, var(--surface-card) 46%);
+}
+
+html[data-theme="dark"] .sample-tile:hover {
+  border-color: var(--border-strong);
+}
+
+/* Self-healing dark cutting mat for mats, samples, estimator & CMYK lab */
+html[data-theme="dark"] .mat-board,
+html[data-theme="dark"] .sheet-sim-wrap,
+html[data-theme="dark"] .tile-canvas,
+html[data-theme="dark"] .lightbox-stage {
+  background-color: #0d1a1b;
+  background-image:
+    linear-gradient(to right, rgba(94, 234, 212, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(94, 234, 212, 0.08) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+html[data-theme="dark"] .cmyk-canvas-wrap {
+  background-color: #0d1a1b;
+  border-color: #1f3235;
+}
+
+html[data-theme="dark"] .reg-mark {
+  border-color: rgba(244, 114, 182, 0.78);
+  opacity: 0.88;
+}
+
+html[data-theme="dark"] .mat-sheet-trigger {
+  background: #ede9df;
+  border-color: rgba(244, 114, 182, 0.7);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+}
+
+html[data-theme="dark"] .tile-canvas:not(.is-checker) img:not([src*="svg"]) {
+  border-radius: 5px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+}
+
+html[data-theme="dark"] .tile-canvas.is-checker,
+html[data-theme="dark"] .lightbox-stage.is-checker {
+  background-color: #161920;
+  background-image:
+    linear-gradient(45deg, #212631 25%, transparent 25%),
+    linear-gradient(-45deg, #212631 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #212631 75%),
+    linear-gradient(-45deg, transparent 75%, #212631 75%);
+  background-size: 20px 20px;
+}
+
+html[data-theme="dark"] .sheet-sim {
+  background: #101822;
+  border-color: rgba(56, 189, 248, 0.68);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+html[data-theme="dark"] .calc-cell {
+  background: rgba(244, 114, 182, 0.22);
+  border-color: #f472b6;
+}
+
+html[data-theme="dark"] .field select,
+html[data-theme="dark"] .field input[type="number"],
+html[data-theme="dark"] .color-combo {
+  background: #0e1116;
+  border-color: #2f3746;
+}
+
+html[data-theme="dark"] .terminal-box,
+html[data-theme="dark"] .pdf-op-box {
+  background: #080a0e;
+  border: 1px solid #262e3d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+html[data-theme="dark"] .kpi.is-profit {
+  background: rgba(52, 211, 153, 0.11);
+  border-color: rgba(52, 211, 153, 0.34);
 }

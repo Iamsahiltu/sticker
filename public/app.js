@@ -9,6 +9,10 @@
     if (themeLabel) {
       themeLabel.textContent = mode === "dark" ? "Light Mode" : "Dark Mode";
     }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", mode === "dark" ? "#0c0e12" : "#f7f6f2");
+    }
     try {
       localStorage.setItem("ssp_theme", mode);
     } catch {}
