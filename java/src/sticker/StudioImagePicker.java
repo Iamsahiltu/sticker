@@ -31,6 +31,7 @@ public class StudioImagePicker extends JDialog {
     private File currentDir;
     private File[] result = new File[0];
     private String activeFilter = "ALL";
+    private String sortMode = "Name A–Z";
     private boolean gridMode = true;
     private String searchQuery = "";
 
@@ -38,6 +39,8 @@ public class StudioImagePicker extends JDialog {
     private final Set<File> selectedFiles = new LinkedHashSet<>();
     private final Map<String, BufferedImage> thumbCache = new ConcurrentHashMap<>();
     private final Map<String, String> metaCache = new ConcurrentHashMap<>();
+    private final Map<String, String[]> detailCache = new ConcurrentHashMap<>();
+    private final Map<String, String> folderCountCache = new ConcurrentHashMap<>();
     private final ExecutorService thumbPool = Executors.newVirtualThreadPerTaskExecutor();
     private final Deque<File> history = new ArrayDeque<>();
     private final AtomicInteger loadGen = new AtomicInteger(0);
@@ -45,15 +48,22 @@ public class StudioImagePicker extends JDialog {
     private JTextField txtPath, txtSearch;
     private JPanel gridPanel;
     private JScrollPane scrollPane;
-    private JLabel lblCount, lblEmpty;
+    private JLabel lblCount, lblFolderStats, lblEmpty;
     private StudioButton btnOpen, btnBack, btnUp, btnSelectAll;
     private JPanel previewPane;
     private JLabel lblPrevName, lblPrevMeta, lblPrevBadge;
+    private JLabel valFormat, valDims, valPrintMm, valAlpha, valSize, valModified;
+    private int currentFolderCount = 0;
+    private int currentImageCount = 0;
     private BufferedImage previewImg;
     private File previewFile;
     private int lastClickIdx = -1;
     private StudioSegmentedControl segView;
     private final List<StudioButton> filterBtns = new ArrayList<>();
+    private final Map<StudioButton, File> placeButtons = new LinkedHashMap<>();
+    private static final Set<String> IGNORED_SYS_DIRS = Set.of(
+            "my music", "my pictures", "my videos", "$recycle.bin", "system volume information", "recovery"
+    );
 
     public static File[] showOpenDialog(Frame owner, String title) {
         StudioImagePicker dlg = new StudioImagePicker(owner, title);
@@ -185,14 +195,32 @@ public class StudioImagePicker extends JDialog {
             filters.add(fb);
         }
 
+        JComboBox<String> cmbSort = StudioTheme.createComboBox(
+                new String[]{"Name A–Z", "Newest First", "Size ↓", "Type"}, "Name A–Z");
+        cmbSort.setPreferredSize(new Dimension(112, 26));
+        cmbSort.setToolTipText("Sort images and folders");
+        cmbSort.addActionListener(e -> {
+            sortMode = String.valueOf(cmbSort.getSelectedItem());
+            renderEntries();
+        });
+
         segView = new StudioSegmentedControl(new String[]{"Grid", "List"}, idx -> {
             gridMode = (idx == 0);
             renderEntries();
         });
         segView.setPreferredSize(new Dimension(112, 26));
 
+        JPanel rightControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightControls.setOpaque(false);
+        JLabel sortLbl = new JLabel("Sort");
+        sortLbl.setFont(StudioTheme.FONT_SMALL);
+        sortLbl.setForeground(StudioTheme.TEXT_MUTED);
+        rightControls.add(sortLbl);
+        rightControls.add(cmbSort);
+        rightControls.add(segView);
+
         r2.add(filters, BorderLayout.WEST);
-        r2.add(segView, BorderLayout.EAST);
+        r2.add(rightControls, BorderLayout.EAST);
 
         wrap.add(r1);
         wrap.add(r2);
@@ -219,10 +247,14 @@ public class StudioImagePicker extends JDialog {
         File home = new File(System.getProperty("user.home"));
         addPlace(side, "Workspace", new File("."), IconKind.LAYERS);
         addPlace(side, "Home", home, IconKind.FOLDER);
-        addPlace(side, "Desktop", new File(home, "Desktop"), IconKind.FOLDER);
-        addPlace(side, "Pictures", new File(home, "Pictures"), IconKind.FILE_IMG);
-        addPlace(side, "Downloads", new File(home, "Downloads"), IconKind.DOWNLOAD);
-        addPlace(side, "Documents", new File(home, "Documents"), IconKind.FILE_PDF);
+        addPlace(side, "Desktop", resolveUserFolder(home, "Desktop"), IconKind.FOLDER);
+        addPlace(side, "Pictures", resolveUserFolder(home, "Pictures"), IconKind.FILE_IMG);
+        addPlace(side, "Downloads", resolveUserFolder(home, "Downloads"), IconKind.DOWNLOAD);
+        addPlace(side, "Documents", resolveUserFolder(home, "Documents"), IconKind.FILE_PDF);
+        File oneDrive = new File(home, "OneDrive");
+        if (oneDrive.isDirectory()) {
+            addPlace(side, "OneDrive", oneDrive, IconKind.FOLDER);
+        }
 
         File sample = new File("Untitled design");
         if (sample.isDirectory()) {
@@ -258,6 +290,14 @@ public class StudioImagePicker extends JDialog {
         return side;
     }
 
+    private static File resolveUserFolder(File home, String name) {
+        File direct = new File(home, name);
+        if (direct.isDirectory()) return direct;
+        File oneDrive = new File(new File(home, "OneDrive"), name);
+        if (oneDrive.isDirectory()) return oneDrive;
+        return direct;
+    }
+
     private void addPlace(JPanel side, String label, File target, IconKind icon) {
         if (target == null || !target.exists()) return;
         StudioButton b = new StudioButton(label, icon, ButtonVariant.GHOST);
@@ -267,9 +307,31 @@ public class StudioImagePicker extends JDialog {
         b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
         b.setPreferredSize(new Dimension(164, 30));
         b.setMargin(new Insets(0, 8, 0, 8));
+        b.setToolTipText(target.getAbsolutePath());
         b.addActionListener(e -> loadDirectory(target, true));
+        placeButtons.put(b, target);
         side.add(b);
         side.add(Box.createVerticalStrut(2));
+    }
+
+    private void updateActivePlaceHighlight() {
+        if (currentDir == null) return;
+        String curPath;
+        try {
+            curPath = currentDir.getCanonicalPath();
+        } catch (java.io.IOException ex) {
+            curPath = currentDir.getAbsolutePath();
+        }
+        for (Map.Entry<StudioButton, File> en : placeButtons.entrySet()) {
+            String targetPath;
+            try {
+                targetPath = en.getValue().getCanonicalPath();
+            } catch (java.io.IOException ex) {
+                targetPath = en.getValue().getAbsolutePath();
+            }
+            boolean match = curPath.equalsIgnoreCase(targetPath);
+            en.getKey().setVariant(match ? ButtonVariant.ACCENT_SOFT : ButtonVariant.GHOST);
+        }
     }
 
     // ── Center Grid / List Browser ───────────────────────────────────
@@ -364,11 +426,29 @@ public class StudioImagePicker extends JDialog {
         lblPrevBadge.setAlignmentX(Component.LEFT_ALIGNMENT);
         lblPrevBadge.setVisible(false);
 
+        JPanel detailsCard = new JPanel(new GridLayout(6, 2, 6, 5));
+        detailsCard.setOpaque(true);
+        detailsCard.setBackground(StudioTheme.BG_CARD);
+        detailsCard.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.BORDER, 1, true),
+                new EmptyBorder(10, 10, 10, 10)));
+        detailsCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        detailsCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 152));
+
+        valFormat = addDetailRow(detailsCard, "Format");
+        valDims = addDetailRow(detailsCard, "Dimensions");
+        valPrintMm = addDetailRow(detailsCard, "Print @300");
+        valAlpha = addDetailRow(detailsCard, "Alpha");
+        valSize = addDetailRow(detailsCard, "File Size");
+        valModified = addDetailRow(detailsCard, "Modified");
+
         info.add(lblPrevName);
-        info.add(Box.createVerticalStrut(4));
+        info.add(Box.createVerticalStrut(3));
         info.add(lblPrevMeta);
         info.add(Box.createVerticalStrut(8));
         info.add(lblPrevBadge);
+        info.add(Box.createVerticalStrut(10));
+        info.add(detailsCard);
 
         JPanel top = new JPanel(new BorderLayout(0, 8));
         top.setOpaque(false);
@@ -390,9 +470,15 @@ public class StudioImagePicker extends JDialog {
 
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         left.setOpaque(false);
+        lblFolderStats = new JLabel("0 items");
+        lblFolderStats.setFont(StudioTheme.FONT_SMALL);
+        lblFolderStats.setForeground(StudioTheme.TEXT_MUTED);
         lblCount = new JLabel("0 selected");
         lblCount.setFont(StudioTheme.FONT_SMALL_BOLD);
         lblCount.setForeground(StudioTheme.TEXT_SECONDARY);
+        left.add(lblFolderStats);
+        left.add(new JLabel("·") {{ setForeground(StudioTheme.BORDER_STRONG); }});
+        left.add(lblCount);
         btnSelectAll = new StudioButton("Select All", null, ButtonVariant.GHOST);
         btnSelectAll.setFont(StudioTheme.FONT_SMALL_BOLD);
         btnSelectAll.setPreferredSize(new Dimension(86, 26));
@@ -425,6 +511,7 @@ public class StudioImagePicker extends JDialog {
         currentDir = dir;
         lastDir = dir;
         txtPath.setText(dir.getAbsolutePath());
+        updateActivePlaceHighlight();
         selectedFiles.clear();
         previewFile = null;
         previewImg = null;
@@ -434,7 +521,10 @@ public class StudioImagePicker extends JDialog {
     }
 
     private boolean matchesFilter(File f) {
-        if (f.isDirectory()) return !f.isHidden() && !f.getName().startsWith(".");
+        if (f.isDirectory()) {
+            String lower = f.getName().toLowerCase(Locale.US);
+            return !f.isHidden() && !f.getName().startsWith(".") && !IGNORED_SYS_DIRS.contains(lower);
+        }
         String ext = extOf(f.getName());
         if (!IMG_EXTS.contains(ext)) return false;
         return switch (activeFilter) {
@@ -452,6 +542,8 @@ public class StudioImagePicker extends JDialog {
         displayedEntries.clear();
 
         File[] raw = currentDir.listFiles();
+        currentFolderCount = 0;
+        currentImageCount = 0;
         if (raw != null) {
             List<File> dirs = new ArrayList<>();
             List<File> imgs = new ArrayList<>();
@@ -462,10 +554,22 @@ public class StudioImagePicker extends JDialog {
                 else imgs.add(f);
             }
             Comparator<File> byName = Comparator.comparing(f -> f.getName().toLowerCase(Locale.US));
+            Comparator<File> imgCmp = switch (sortMode) {
+                case "Newest First" -> Comparator.comparingLong(File::lastModified).reversed().thenComparing(byName);
+                case "Size ↓" -> Comparator.comparingLong(File::length).reversed().thenComparing(byName);
+                case "Type" -> Comparator.comparing((File f) -> extOf(f.getName())).thenComparing(byName);
+                default -> byName;
+            };
             dirs.sort(byName);
-            imgs.sort(byName);
+            imgs.sort(imgCmp);
+            currentFolderCount = dirs.size();
+            currentImageCount = imgs.size();
             displayedEntries.addAll(dirs);
             displayedEntries.addAll(imgs);
+        }
+        if (lblFolderStats != null) {
+            lblFolderStats.setText(currentFolderCount + (currentFolderCount == 1 ? " folder" : " folders")
+                    + " · " + currentImageCount + (currentImageCount == 1 ? " image" : " images"));
         }
 
         if (displayedEntries.isEmpty()) {
@@ -542,7 +646,7 @@ public class StudioImagePicker extends JDialog {
         nm.setFont(StudioTheme.FONT_SMALL_BOLD);
         nm.setForeground(StudioTheme.TEXT_PRIMARY);
         nm.setToolTipText(f.getName());
-        JLabel sub = new JLabel(isDir ? "Folder" : formatSize(f.length()), SwingConstants.CENTER);
+        JLabel sub = new JLabel(isDir ? folderSummary(f) : formatSize(f.length()), SwingConstants.CENTER);
         sub.setFont(StudioTheme.FONT_MICRO);
         sub.setForeground(StudioTheme.TEXT_MUTED);
         meta.add(nm);
@@ -600,7 +704,7 @@ public class StudioImagePicker extends JDialog {
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 6));
         right.setOpaque(false);
-        JLabel sz = new JLabel(isDir ? "Folder" : formatSize(f.length()));
+        JLabel sz = new JLabel(isDir ? folderSummary(f) : formatSize(f.length()));
         sz.setFont(StudioTheme.FONT_SMALL);
         sz.setForeground(StudioTheme.TEXT_SECONDARY);
         JLabel dt = new JLabel(new SimpleDateFormat("MMM dd, yyyy").format(new Date(f.lastModified())));
@@ -704,14 +808,33 @@ public class StudioImagePicker extends JDialog {
         if (f == null || f.isDirectory()) {
             previewImg = null;
             lblPrevName.setText("—");
+            lblPrevName.setToolTipText(null);
             lblPrevMeta.setText(" ");
             lblPrevBadge.setVisible(false);
+            if (valFormat != null) {
+                valFormat.setText("—");
+                valDims.setText("—");
+                valPrintMm.setText("—");
+                valAlpha.setText("—");
+                valSize.setText("—");
+                valModified.setText("—");
+            }
             previewPane.repaint();
             return;
         }
         lblPrevName.setText(f.getName());
+        lblPrevName.setToolTipText(f.getAbsolutePath());
         lblPrevMeta.setText(metaCache.getOrDefault(f.getAbsolutePath(), formatSize(f.length())));
         previewImg = thumbCache.get(f.getAbsolutePath());
+        String[] d = detailCache.get(f.getAbsolutePath());
+        if (valFormat != null) {
+            valFormat.setText(extOf(f.getName()).toUpperCase(Locale.US));
+            valDims.setText(d != null ? d[0] : "Loading…");
+            valPrintMm.setText(d != null ? d[1] : "—");
+            valAlpha.setText(d != null ? d[2] : "—");
+            valSize.setText(formatSize(f.length()));
+            valModified.setText(new SimpleDateFormat("MMM dd, yyyy HH:mm").format(new Date(f.lastModified())));
+        }
         lblPrevBadge.setVisible(true);
         try {
             SecurityGuard.validateImageFile(f);
@@ -738,9 +861,13 @@ public class StudioImagePicker extends JDialog {
                         int w = r.getWidth(0), h = r.getHeight(0);
                         String meta = w + " × " + h + " px  ·  " + formatSize(f.length());
                         metaCache.put(f.getAbsolutePath(), meta);
+                        String printMm = String.format(Locale.US, "%.0f × %.0f mm", w * 25.4 / 300.0, h * 25.4 / 300.0);
+                        String alphaTxt = "—";
                         if (w > 0 && h > 0 && (long) w * h <= SecurityGuard.MAX_IMAGE_PIXELS) {
                             BufferedImage raw = r.read(0);
                             if (raw != null) {
+                                boolean hasAlpha = raw.getColorModel().hasAlpha();
+                                alphaTxt = hasAlpha ? "Transparent (RGBA)" : "Opaque (RGB)";
                                 double s = Math.min(220.0 / w, 220.0 / h);
                                 int tw = Math.max(1, (int) Math.round(w * Math.min(1.0, s)));
                                 int th = Math.max(1, (int) Math.round(h * Math.min(1.0, s)));
@@ -752,6 +879,7 @@ public class StudioImagePicker extends JDialog {
                                 thumbCache.put(f.getAbsolutePath(), tb);
                             }
                         }
+                        detailCache.put(f.getAbsolutePath(), new String[]{w + " × " + h + " px", printMm, alphaTxt});
                     } finally {
                         r.dispose();
                     }
@@ -761,6 +889,12 @@ public class StudioImagePicker extends JDialog {
                     if (f.equals(previewFile)) {
                         previewImg = thumbCache.get(f.getAbsolutePath());
                         lblPrevMeta.setText(metaCache.getOrDefault(f.getAbsolutePath(), formatSize(f.length())));
+                        String[] d = detailCache.get(f.getAbsolutePath());
+                        if (d != null && valDims != null) {
+                            valDims.setText(d[0]);
+                            valPrintMm.setText(d[1]);
+                            valAlpha.setText(d[2]);
+                        }
                         previewPane.repaint();
                     }
                 });
@@ -769,6 +903,39 @@ public class StudioImagePicker extends JDialog {
     }
 
     // ── Helpers ──────────────────────────────────────────────────────
+    private JLabel addDetailRow(JPanel card, String label) {
+        JLabel k = new JLabel(label);
+        k.setFont(StudioTheme.FONT_MICRO);
+        k.setForeground(StudioTheme.TEXT_MUTED);
+        JLabel v = new JLabel("—");
+        v.setFont(StudioTheme.FONT_SMALL_BOLD);
+        v.setForeground(StudioTheme.TEXT_PRIMARY);
+        v.setHorizontalAlignment(SwingConstants.RIGHT);
+        card.add(k);
+        card.add(v);
+        return v;
+    }
+
+    private String folderSummary(File dir) {
+        String key = dir.getAbsolutePath();
+        String cached = folderCountCache.get(key);
+        if (cached != null) return cached;
+        File[] children = dir.listFiles();
+        if (children == null) {
+            folderCountCache.put(key, "Folder");
+            return "Folder";
+        }
+        int imgs = 0, total = 0;
+        for (File c : children) {
+            if (c.isHidden() || c.getName().startsWith(".")) continue;
+            total++;
+            if (!c.isDirectory() && IMG_EXTS.contains(extOf(c.getName()))) imgs++;
+        }
+        String label = imgs > 0 ? (imgs + (imgs == 1 ? " image" : " images")) : (total + (total == 1 ? " item" : " items"));
+        folderCountCache.put(key, label);
+        return label;
+    }
+
     private StudioButton miniIcon(IconKind ic, String tip) {
         StudioButton b = new StudioButton("", ic, ButtonVariant.SECONDARY);
         b.setPreferredSize(new Dimension(30, 30));

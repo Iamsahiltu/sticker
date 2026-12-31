@@ -131,7 +131,18 @@ public final class StudioExtras {
 
     public static BufferedImage renderCurvedText(
             String text, String fontFamily, int diameter, Color textColor, Color bgColor, Color borderColor, int borderPx) {
-        String clean = (text == null || text.isBlank()) ? "CIRCULAR STICKER" : text.trim().toUpperCase(Locale.US);
+        return renderCurvedText(text, "", fontFamily, diameter, textColor, bgColor, borderColor, borderPx, null, 0.95);
+    }
+
+    public static BufferedImage renderCurvedText(
+            String topText, String bottomText, String fontFamily, int diameter,
+            Color textColor, Color bgColor, Color borderColor, int borderPx,
+            BufferedImage centerLogo, double logoScale) {
+        String cleanTop = (topText == null) ? "" : topText.trim().toUpperCase(Locale.US);
+        String cleanBot = (bottomText == null) ? "" : bottomText.trim().toUpperCase(Locale.US);
+        if (cleanTop.isEmpty() && cleanBot.isEmpty() && centerLogo == null) {
+            cleanTop = "CIRCULAR STICKER";
+        }
         int size = Math.max(240, diameter);
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g2 = img.createGraphics();
@@ -145,40 +156,109 @@ public final class StudioExtras {
             g2.setColor(bgColor);
             g2.fill(circle);
         }
+
+        // Optional center logo / image clipped to the inner circle (auto-trimmed of transparent padding)
+        double ir = d * 0.34;
+        Ellipse2D innerCircle = new Ellipse2D.Double(cx - ir, cy - ir, ir * 2, ir * 2);
+        if (centerLogo != null) {
+            BufferedImage trimmed = trimTransparentPadding(centerLogo);
+            Shape oldClip = g2.getClip();
+            g2.setClip(innerCircle);
+            double scaleFactor = Math.max(0.4, Math.min(2.4, logoScale));
+            double innerD = ir * 2.0 * scaleFactor;
+            double lw = trimmed.getWidth();
+            double lh = trimmed.getHeight();
+            double fit = Math.min(innerD / Math.max(1.0, lw), innerD / Math.max(1.0, lh));
+            double dw = lw * fit;
+            double dh = lh * fit;
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g2.drawImage(trimmed,
+                    (int) Math.round(cx - dw / 2.0),
+                    (int) Math.round(cy - dh / 2.0),
+                    (int) Math.round(dw),
+                    (int) Math.round(dh),
+                    null);
+            g2.setClip(oldClip);
+        }
+
         if (borderColor != null && borderPx > 0) {
             g2.setColor(borderColor);
             g2.setStroke(new BasicStroke(borderPx));
             g2.draw(circle);
         }
         // Inner decorative ring
-        double ir = d * 0.34;
-        g2.setColor(new Color(textColor.getRed(), textColor.getGreen(), textColor.getBlue(), 110));
+        g2.setColor(new Color(textColor.getRed(), textColor.getGreen(), textColor.getBlue(), 125));
         g2.setStroke(new BasicStroke(2f));
-        g2.draw(new Ellipse2D.Double(cx - ir, cy - ir, ir * 2, ir * 2));
+        g2.draw(innerCircle);
 
-        // Draw curved characters along upper arc
         Font fnt = new Font(fontFamily != null ? fontFamily : "Segoe UI", Font.BOLD, Math.max(18, size / 12));
         g2.setFont(fnt);
         g2.setColor(textColor);
-        double textR = d * 0.41;
-        double totalArc = Math.min(Math.PI * 1.55, Math.max(0.6, clean.length() * 0.16));
-        double startAngle = -Math.PI / 2.0 - totalArc / 2.0;
-        double step = clean.length() <= 1 ? 0 : totalArc / (clean.length() - 1);
-        for (int i = 0; i < clean.length(); i++) {
-            double ang = startAngle + i * step;
-            double gx = cx + textR * Math.cos(ang);
-            double gy = cy + textR * Math.sin(ang);
-            String ch = String.valueOf(clean.charAt(i));
-            GlyphVector gv = fnt.createGlyphVector(g2.getFontRenderContext(), ch);
-            Rectangle2D gb = gv.getVisualBounds();
-            AffineTransform old = g2.getTransform();
-            g2.translate(gx, gy);
-            g2.rotate(ang + Math.PI / 2.0);
-            g2.drawGlyphVector(gv, (float) (-gb.getWidth() / 2.0 - gb.getX()), (float) (gb.getHeight() / 2.0));
-            g2.setTransform(old);
+        double textR = (d * 0.5 - borderPx * 0.5 + ir) * 0.5;
+
+        // Upper arc text (reads left-to-right clockwise across the top, centered in ring band)
+        if (!cleanTop.isEmpty()) {
+            double totalArc = Math.min(Math.PI * 1.35, Math.max(0.45, cleanTop.length() * 0.145));
+            double startAngle = -Math.PI / 2.0 - totalArc / 2.0;
+            double step = cleanTop.length() <= 1 ? 0 : totalArc / (cleanTop.length() - 1);
+            for (int i = 0; i < cleanTop.length(); i++) {
+                double ang = startAngle + i * step;
+                double gx = cx + textR * Math.cos(ang);
+                double gy = cy + textR * Math.sin(ang);
+                String ch = String.valueOf(cleanTop.charAt(i));
+                GlyphVector gv = fnt.createGlyphVector(g2.getFontRenderContext(), ch);
+                Rectangle2D gb = gv.getVisualBounds();
+                AffineTransform old = g2.getTransform();
+                g2.translate(gx, gy);
+                g2.rotate(ang + Math.PI / 2.0);
+                g2.drawGlyphVector(gv, (float) -gb.getCenterX(), (float) -gb.getCenterY());
+                g2.setTransform(old);
+            }
+        }
+
+        // Bottom arc text (reads upright left-to-right counter-clockwise, centered in ring band)
+        if (!cleanBot.isEmpty()) {
+            double totalArc = Math.min(Math.PI * 1.15, Math.max(0.45, cleanBot.length() * 0.145));
+            double startAngle = Math.PI / 2.0 + totalArc / 2.0;
+            double step = cleanBot.length() <= 1 ? 0 : totalArc / (cleanBot.length() - 1);
+            for (int i = 0; i < cleanBot.length(); i++) {
+                double ang = startAngle - i * step;
+                double gx = cx + textR * Math.cos(ang);
+                double gy = cy + textR * Math.sin(ang);
+                String ch = String.valueOf(cleanBot.charAt(i));
+                GlyphVector gv = fnt.createGlyphVector(g2.getFontRenderContext(), ch);
+                Rectangle2D gb = gv.getVisualBounds();
+                AffineTransform old = g2.getTransform();
+                g2.translate(gx, gy);
+                g2.rotate(ang - Math.PI / 2.0);
+                g2.drawGlyphVector(gv, (float) -gb.getCenterX(), (float) -gb.getCenterY());
+                g2.setTransform(old);
+            }
         }
         g2.dispose();
         return img;
+    }
+
+    private static BufferedImage trimTransparentPadding(BufferedImage src) {
+        if (src == null || !src.getColorModel().hasAlpha()) return src;
+        int w = src.getWidth(), h = src.getHeight();
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int alpha = (src.getRGB(x, y) >>> 24) & 0xFF;
+                if (alpha > 12) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return src;
+        int cw = maxX - minX + 1;
+        int ch = maxY - minY + 1;
+        if (cw == w && ch == h) return src;
+        return src.getSubimage(minX, minY, cw, ch);
     }
 
     // ── #4 Watermarked Client Proof ──────────────────────────────────

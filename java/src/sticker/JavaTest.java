@@ -5,6 +5,7 @@ import java.awt.*;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.List;
 public class JavaTest {
     public static void main(String[] args) throws Exception {
         StickerEngine engine = new StickerEngine(300);
+        SheetExporter exporter = new SheetExporter(engine);
 
         // 1. Test transparent PNG (Untitled design/1.png)
         BufferedImage img = engine.loadImage(new File("Untitled design/1.png"));
@@ -50,7 +52,45 @@ public class JavaTest {
         double hGapMm = StickerEngine.pxToMm(b1[0] - b0[2], 300);
         assert hGapMm >= 4.5 : "Cutline gap too small: " + hGapMm;
 
-        // 3. Test Manual placement + exports (DXF, SVG, PNG, multipage PDF)
+        // Verify every cutline leaves a gap inside the dashed safe-margin border (margin=10mm, gap>=2mm)
+        double minBorderGapMm = Double.MAX_VALUE;
+        for (StickerEngine.SheetPage pg : pages) {
+            for (List<Point2D.Double> poly : pg.sheetPolys) {
+                double[] bb = StickerEngine.polyBounds(Collections.singletonList(poly));
+                double leftGap = StickerEngine.pxToMm(bb[0], 300) - 10.0;
+                double topGap = StickerEngine.pxToMm(bb[1], 300) - 10.0;
+                double rightGap = StickerEngine.pxToMm(pg.widthPx - bb[2], 300) - 10.0;
+                double bottomGap = StickerEngine.pxToMm(pg.heightPx - bb[3], 300) - 10.0;
+                minBorderGapMm = Math.min(minBorderGapMm, Math.min(Math.min(leftGap, topGap), Math.min(rightGap, bottomGap)));
+            }
+        }
+        assert minBorderGapMm >= 2.0 : "Cutline too close to dashed border: " + minBorderGapMm + "mm";
+
+        // 3. Test PreflightChecker (valid sheet + synthetic error cases)
+        PreflightChecker.Report okReport = exporter.preflight(pages, 300, 8.0);
+        assert !okReport.hasErrors() : "Expected no preflight errors on auto-packed sheet:\n" + okReport.formatSummary();
+        assert okReport.totalCutlines >= 14 : "Expected >=14 cutlines in preflight report";
+
+        List<Point2D.Double> outPoly = Arrays.asList(
+                new Point2D.Double(-50, -50),
+                new Point2D.Double(100, -50),
+                new Point2D.Double(100, 100),
+                new Point2D.Double(-50, 100)
+        );
+        List<Point2D.Double> overlapPoly = Arrays.asList(
+                new Point2D.Double(50, 50),
+                new Point2D.Double(200, 50),
+                new Point2D.Double(200, 200),
+                new Point2D.Double(50, 200)
+        );
+        StickerEngine.SheetPage badPage = new StickerEngine.SheetPage(
+                new BufferedImage(300, 300, BufferedImage.TYPE_INT_ARGB),
+                Arrays.asList(outPoly, overlapPoly), 300, 300, 2);
+        PreflightChecker.Report badReport = PreflightChecker.checkSheets(Collections.singletonList(badPage), 120, 10.0);
+        assert badReport.hasErrors() : "Expected preflight errors for out-of-bounds + low DPI";
+        assert badReport.warnCount >= 1 : "Expected overlap/margin warning";
+
+        // 4. Test Manual placement + SheetExporter (DXF, SVG, PNG, multipage PDF)
         List<StickerEngine.Placement> man = engine.computeAutoPlacements(items.subList(0, 2), "A4", null, 5.0, 10.0);
         man.get(0).x += 50;
         man.get(0).y += 80;
@@ -61,20 +101,47 @@ public class JavaTest {
         File dxf = new File(tmp, "out.dxf");
         File svg = new File(tmp, "out.svg");
         File png = new File(tmp, "out.png");
-        engine.exportDxf(pages.get(0).sheetPolys, pages.get(0).heightPx, dxf);
-        engine.exportSvg(pages.get(0).widthPx, pages.get(0).heightPx, pages.get(0).sheetPolys, svg, pages.get(0).sheetImg);
-        engine.exportPngPreview(engine.renderPreview(pages.get(0).sheetImg, pages.get(0).sheetPolys), png);
-        Map<String, File> pdfs = engine.exportMultipagePdfPackage(pages, tmp, "test_sheet");
+        exporter.exportDxf(pages.get(0).sheetPolys, pages.get(0).heightPx, dxf);
+        exporter.exportSvg(pages.get(0).widthPx, pages.get(0).heightPx, pages.get(0).sheetPolys, svg, pages.get(0).sheetImg);
+        exporter.exportPngPreview(engine.renderPreview(pages.get(0).sheetImg, pages.get(0).sheetPolys), png);
+        Map<String, File> pdfs = exporter.exportMultipagePdfPackage(pages, tmp, "test_sheet");
         assert dxf.length() > 0 && svg.length() > 0 && png.length() > 0;
         assert pdfs.get("combined_pdf").length() > 0 && pdfs.get("cutlines_pdf").length() > 0 && pdfs.get("artwork_pdf").length() > 0;
 
-        // 4. Test LicenseManager key generation & verification
+        // 5. Test SheetPreset built-ins + save/load round-trip
+        List<SheetPreset> builtIns = SheetPreset.builtInPresets();
+        assert builtIns.size() >= 4 : "Expected built-in sheet presets";
+        File presetFile = new File(tmp, "presets.properties");
+        SheetPreset custom = new SheetPreset("Custom Test", "Custom", 150.0, 200.0, 600, 3.5, 6.0, 1.5, "Glossy", false);
+        SheetPreset.saveUserPresets(Collections.singletonList(custom), presetFile);
+        List<SheetPreset> loaded = SheetPreset.loadUserPresets(presetFile);
+        assert loaded.size() == 1 && loaded.get(0).name.equals("Custom Test") && loaded.get(0).dpi == 600;
+
+        // 6. Test SecurityGuard (encryption round-trip + safe path traversal block)
+        byte[] secret = "StickerStudioPro-Secret-Payload".getBytes(StandardCharsets.UTF_8);
+        byte[] enc = SecurityGuard.encrypt(secret);
+        byte[] dec = SecurityGuard.decrypt(enc);
+        assert Arrays.equals(secret, dec) : "AES-256-GCM round-trip failed";
+        assert SecurityGuard.constantTimeEquals("ABC123", "ABC123");
+        assert !SecurityGuard.constantTimeEquals("ABC123", "ABC124");
+        File safeChild = SecurityGuard.resolveSafeChild(tmp, "../../etc/passwd");
+        assert safeChild.toPath().startsWith(tmp.getCanonicalFile().toPath()) : "Resolved child must stay inside base dir";
+        assert !safeChild.getName().contains("..") : "Traversal tokens must be sanitized";
+
+        // 7. Test QrGenerator encoding
+        boolean[][] qr = QrGenerator.encode("https://sticker-studio.local".getBytes(StandardCharsets.UTF_8));
+        assert qr.length >= 21 && qr.length == qr[0].length : "QR matrix must be square >= 21x21";
+
+        // 8. Test LicenseManager key generation & verification (legacy + machine-bound)
         String k = LicenseManager.generateKey("ALICE");
         assert LicenseManager.verifyKey(k) : "Generated key must verify";
         assert !LicenseManager.verifyKey(k.substring(0, k.length() - 1) + "Z") : "Tampered key must fail";
         assert !LicenseManager.verifyKey("INVALID-KEY") : "Invalid key must fail";
+        String mid = LicenseManager.getMachineId();
+        String uk = LicenseManager.generateUniqueKey("BOB", mid);
+        assert LicenseManager.verifyKeyForMachine(uk, mid) == null : "Machine-bound key must verify on matching ID";
 
-        // 5. Test Swing Desktop App
+        // 9. Test Swing Desktop App smoke test
         SwingUtilities.invokeAndWait(() -> {
             StickerStudioApp app = new StickerStudioApp();
             app.addFiles(new File[]{new File("Untitled design/1.png")});
@@ -82,8 +149,10 @@ public class JavaTest {
             app.dispose();
         });
 
+        SecurityGuard.deleteTempTree(tmp.toPath());
+
         System.out.println(String.format(Locale.US,
-                "JAVA FULL SUITE PASSED! 12x18 pages=%d, totalPlaced=%d, hGap=%.2fmm",
-                pages.size(), totalPlaced, hGapMm));
+                "JAVA FULL SUITE PASSED! 12x18 pages=%d, totalPlaced=%d, hGap=%.2fmm, preflightCutlines=%d, presets=%d",
+                pages.size(), totalPlaced, hGapMm, okReport.totalCutlines, builtIns.size()));
     }
 }

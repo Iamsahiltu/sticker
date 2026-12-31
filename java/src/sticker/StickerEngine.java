@@ -731,6 +731,19 @@ public class StickerEngine {
         return new double[]{minX, minY, maxX, maxY};
     }
 
+    /**
+     * Extra clearance inside the drawn dashed print-safe margin guide so sticker
+     * cutlines always leave a visible gap and never touch or merge with the border.
+     */
+    public int safeBorderGapPx(double spacingMm) {
+        return Math.max(1, (int) Math.ceil(mmToPx(Math.max(2.0, spacingMm * 0.5), dpi)));
+    }
+
+    private int effectivePackMarginPx(int sheetW, int sheetH, int marginPx, double spacingMm) {
+        int maxAllowed = Math.max(0, Math.min(sheetW, sheetH) / 4);
+        return Math.min(maxAllowed, marginPx + safeBorderGapPx(spacingMm));
+    }
+
     private int[] itemBounds(int w, int h, List<List<Point2D.Double>> polys) {
         double minX = 0, minY = 0, maxX = w, maxY = h;
         for (List<Point2D.Double> poly : polys) {
@@ -795,13 +808,14 @@ public class StickerEngine {
         int sheetH = (int) mmToPx(sizeMm[1], dpi);
         int spacingPx = (int) mmToPx(spacingMm, dpi);
         int marginPx = (int) mmToPx(marginMm, dpi);
+        int packMarginPx = effectivePackMarginPx(sheetW, sheetH, marginPx, spacingMm);
 
         int stkW = img.getWidth(), stkH = img.getHeight();
         int[] b = itemBounds(stkW, stkH, offsetPolys);
         int padL = b[0], padT = b[1], effW = b[2], effH = b[3];
 
-        int availW = Math.max(10, sheetW - 2 * marginPx);
-        int availH = Math.max(10, sheetH - 2 * marginPx);
+        int availW = Math.max(10, sheetW - 2 * packMarginPx);
+        int availH = Math.max(10, sheetH - 2 * packMarginPx);
         if (effW > availW || effH > availH) {
             double ratio = Math.min((double) availW / effW, (double) availH / effH);
             stkW = Math.max(1, (int) (stkW * ratio));
@@ -823,8 +837,8 @@ public class StickerEngine {
         int count = 0;
         for (int r = 0; r < rows && count < totalFit; r++) {
             for (int c = 0; c < cols && count < totalFit; c++) {
-                int xPos = marginPx + c * (effW + spacingPx) + padL;
-                int yPos = marginPx + r * (effH + spacingPx) + padT;
+                int xPos = packMarginPx + c * (effW + spacingPx) + padL;
+                int yPos = packMarginPx + r * (effH + spacingPx) + padT;
                 placements.add(new Placement(img, offsetPolys, xPos, yPos));
                 count++;
             }
@@ -866,12 +880,13 @@ public class StickerEngine {
         int sheetH = (int) mmToPx(sizeMm[1], dpi);
         int spacingPx = (int) mmToPx(spacingMm, dpi);
         int marginPx = (int) mmToPx(marginMm, dpi);
+        int packMarginPx = effectivePackMarginPx(sheetW, sheetH, marginPx, spacingMm);
 
-        int maxW = Math.max(10, sheetW - 2 * marginPx);
-        int maxH = Math.max(10, sheetH - 2 * marginPx);
+        int maxW = Math.max(10, sheetW - 2 * packMarginPx);
+        int maxH = Math.max(10, sheetH - 2 * packMarginPx);
 
         List<int[]> freeRects = new ArrayList<>();
-        freeRects.add(new int[]{marginPx, marginPx, maxW, maxH});
+        freeRects.add(new int[]{packMarginPx, packMarginPx, maxW, maxH});
         List<Placement> placements = new ArrayList<>();
 
         for (int idx = 0; idx < items.size(); idx++) {
@@ -971,7 +986,7 @@ public class StickerEngine {
             // Prune redundant rectangles contained inside another free rectangle
             freeRects = pruneFreeRects(nextRects);
         }
-        alignPlacementsForCutting(placements, sheetW, sheetH, marginPx);
+        alignPlacementsForCutting(placements, sheetW, sheetH, packMarginPx);
         return placements;
     }
 
@@ -1029,12 +1044,13 @@ public class StickerEngine {
         int sheetH = (int) mmToPx(sizeMm[1], dpi);
         int spacingPx = (int) mmToPx(spacingMm, dpi);
         int marginPx = (int) mmToPx(marginMm, dpi);
-        int maxW = Math.max(10, sheetW - 2 * marginPx);
-        int maxH = Math.max(10, sheetH - 2 * marginPx);
+        int packMarginPx = effectivePackMarginPx(sheetW, sheetH, marginPx, spacingMm);
+        int maxW = Math.max(10, sheetW - 2 * packMarginPx);
+        int maxH = Math.max(10, sheetH - 2 * packMarginPx);
 
         List<Placement> current = new ArrayList<>(page.placements);
         List<int[]> freeRects = new ArrayList<>();
-        freeRects.add(new int[]{marginPx, marginPx, maxW, maxH});
+        freeRects.add(new int[]{packMarginPx, packMarginPx, maxW, maxH});
 
         // Subtract already-placed stickers from freeRects
         for (Placement p : current) {
@@ -1094,7 +1110,7 @@ public class StickerEngine {
                 }
             }
         }
-        alignPlacementsForCutting(current, sheetW, sheetH, marginPx);
+        alignPlacementsForCutting(current, sheetW, sheetH, packMarginPx);
         return composeManualSheet(current, pageSizeName, customSizeMm, marginMm, drawRegMarks);
     }
 

@@ -108,6 +108,10 @@ public class StickerStudioApp extends JFrame {
     private JComboBox<String> cmbFinish, cmbCutColor;
     private Color cutlinePreviewColor = new Color(236, 72, 153); // Magenta default
     private JPanel recoveryBanner;
+    private JPanel updateBanner;
+    private JLabel lblUpdateText;
+    private StudioButton btnUpdateNow;
+    private AutoUpdater.UpdateInfo pendingUpdate;
     private static final File RECOVERY_FILE = new File(new File(System.getProperty("user.home"), ".sticker_studio_pro"), "recovery.ssp");
     private Integer snapGuideX = null, snapGuideY = null;
     private StudioButton btnAutoAlign, btnFillSpace, btnCanvasSize;
@@ -682,10 +686,20 @@ public class StickerStudioApp extends JFrame {
         topStack.add(progressBar, BorderLayout.SOUTH);
 
         recoveryBanner = buildRecoveryBanner();
+        updateBanner = buildUpdateBanner();
+        JPanel bannerStack = new JPanel();
+        bannerStack.setLayout(new BoxLayout(bannerStack, BoxLayout.Y_AXIS));
+        bannerStack.setOpaque(false);
+        bannerStack.add(updateBanner);
+        bannerStack.add(recoveryBanner);
+
         JPanel northWrap = new JPanel(new BorderLayout());
         northWrap.setOpaque(false);
         northWrap.add(topStack, BorderLayout.NORTH);
-        northWrap.add(recoveryBanner, BorderLayout.SOUTH);
+        northWrap.add(bannerStack, BorderLayout.SOUTH);
+
+        // Silent background update check (non-blocking)
+        startBackgroundUpdateCheck(false);
 
         // Status Bar
         JPanel statusBar = new JPanel(new BorderLayout());
@@ -1065,6 +1079,82 @@ public class StickerStudioApp extends JFrame {
         // Section 1: Sheet & Page Layout (expanded)
         CollapsibleSection secSheet = new CollapsibleSection("Sheet & Page Layout", IconKind.LAYERS, true);
         JPanel sb = secSheet.getBody();
+        // Quick Sheet Presets (built-in + saved user presets)
+        File userPresetFile = new File(new File(System.getProperty("user.home"), ".sticker_studio_pro"), "presets.properties");
+        List<SheetPreset> allPresets = new ArrayList<>(SheetPreset.builtInPresets());
+        try {
+            allPresets.addAll(SheetPreset.loadUserPresets(userPresetFile));
+        } catch (Exception ignored) {
+        }
+        JComboBox<String> cmbSheetTemplate = StudioTheme.createComboBox(
+                allPresets.stream().map(pr -> pr.name).toArray(String[]::new), "");
+        cmbSheetTemplate.insertItemAt("— Apply Sheet Preset —", 0);
+        cmbSheetTemplate.setSelectedIndex(0);
+        cmbSheetTemplate.setToolTipText("Apply a complete print-shop preset (size, DPI, spacing, margin, offset, finish)");
+        cmbSheetTemplate.addActionListener(e -> {
+            int idx = cmbSheetTemplate.getSelectedIndex();
+            if (idx <= 0 || idx - 1 >= allPresets.size())
+                return;
+            SheetPreset sp = allPresets.get(idx - 1);
+            syncingCanvasSize = true;
+            cmbDpi.setSelectedItem(sp.dpi + " DPI");
+            cmbPreset.setSelectedItem(StickerEngine.PAGE_PRESETS.containsKey(sp.sheetSizeKey) ? sp.sheetSizeKey : "Custom");
+            spnCustomW.setValue(sp.widthMm);
+            spnCustomH.setValue(sp.heightMm);
+            syncingCanvasSize = false;
+            spnSpacing.setValue(sp.gapMm);
+            spnMargin.setValue(sp.marginMm);
+            spnOffset.setValue(sp.offsetMm);
+            chkRegMarks.setSelected(sp.registrationMarks);
+            if (cmbFinish != null) {
+                cmbFinish.setSelectedItem(sp.vinylFinish);
+            }
+            manualPlacements.clear();
+            updateSheetSpecBadge();
+            runProcessing();
+            setStatus("Applied preset: " + sp.name, StudioTheme.SUCCESS);
+        });
+        sb.add(StudioTheme.formRow("Sheet Preset", cmbSheetTemplate));
+        sb.add(Box.createVerticalStrut(4));
+        StudioButton btnSavePreset = new StudioButton("Save Current as Preset…", IconKind.SAVE, ButtonVariant.SECONDARY);
+        btnSavePreset.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnSavePreset.setAlignmentX(Component.LEFT_ALIGNMENT);
+        btnSavePreset.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+        btnSavePreset.addActionListener(e -> {
+            String name = JOptionPane.showInputDialog(this, "Enter a name for this sheet preset:", "Save Sheet Preset",
+                    JOptionPane.PLAIN_MESSAGE);
+            if (name == null || name.isBlank())
+                return;
+            String trimmed = name.trim();
+            int dpiVal = getSelectedDpi();
+            SheetPreset custom = new SheetPreset(
+                    trimmed,
+                    String.valueOf(cmbPreset.getSelectedItem()),
+                    ((Number) spnCustomW.getValue()).doubleValue(),
+                    ((Number) spnCustomH.getValue()).doubleValue(),
+                    dpiVal,
+                    ((Number) spnSpacing.getValue()).doubleValue(),
+                    ((Number) spnMargin.getValue()).doubleValue(),
+                    ((Number) spnOffset.getValue()).doubleValue(),
+                    finishMode != null ? finishMode : "Normal",
+                    chkRegMarks.isSelected());
+            try {
+                List<SheetPreset> userList = new ArrayList<>(SheetPreset.loadUserPresets(userPresetFile));
+                userList.removeIf(p0 -> p0.name.equalsIgnoreCase(trimmed));
+                userList.add(custom);
+                SheetPreset.saveUserPresets(userList, userPresetFile);
+                allPresets.removeIf(p0 -> p0.name.equalsIgnoreCase(trimmed));
+                allPresets.add(custom);
+                cmbSheetTemplate.addItem(trimmed);
+                cmbSheetTemplate.setSelectedItem(trimmed);
+                setStatus("Saved preset: " + trimmed, StudioTheme.SUCCESS);
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "Failed to save preset:\n" + ex.getMessage(),
+                        "Save Preset Error", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        sb.add(btnSavePreset);
+        sb.add(Box.createVerticalStrut(6));
         chkSheetMode = addToggle(sb, "Pack onto print sheet", true);
         sb.add(Box.createVerticalStrut(6));
         cmbDpi = addCombo(sb, "Print DPI", new String[] { "300 DPI", "150 DPI", "600 DPI" }, "300 DPI");
@@ -2397,7 +2487,9 @@ public class StickerStudioApp extends JFrame {
                 ? new double[] { ((Number) spnCustomW.getValue()).doubleValue(),
                         ((Number) spnCustomH.getValue()).doubleValue() }
                 : null;
-        int marginPx = (int) StickerEngine.mmToPx(((Number) spnMargin.getValue()).doubleValue(), engine.dpi);
+        double spacingVal = ((Number) spnSpacing.getValue()).doubleValue();
+        int marginPx = (int) StickerEngine.mmToPx(((Number) spnMargin.getValue()).doubleValue(), engine.dpi)
+                + engine.safeBorderGapPx(spacingVal);
         engine.alignPlacementsForCutting(list, pageW, pageH, marginPx);
         StickerEngine.SheetPage updated = engine.composeManualSheet(list, preset, custom,
                 ((Number) spnMargin.getValue()).doubleValue(), chkRegMarks.isSelected());
@@ -2699,12 +2791,14 @@ public class StickerStudioApp extends JFrame {
         menu.add(simpleToolItem("Open Project (.ssp)…", IconKind.FOLDER, e -> openProjectAction()));
         menu.addSeparator();
         menu.add(simpleToolItem("Dual-Layer SVG (KissCut + DieCut)", IconKind.FILE_SVG, e -> exportDualLayerSvgAction()));
+        menu.add(simpleToolItem("Preflight Check (Print & Cut)…", IconKind.INFO, e -> openPreflightDialog()));
         menu.add(simpleToolItem("Watermarked Client Proof PNG", IconKind.FILE_IMG, e -> exportWatermarkedProofAction()));
         menu.add(simpleToolItem("Printable Job Ticket Slip", IconKind.FILE_PDF, e -> exportJobSlipAction()));
         menu.addSeparator();
         menu.add(simpleToolItem("Sheet Cost & Profit Calculator", IconKind.SLIDERS, e -> openCostCalculator()));
         menu.addSeparator();
         menu.add(simpleToolItem("Keyboard Shortcuts (F1)", IconKind.INFO, e -> openShortcutsCheatSheet()));
+        menu.add(simpleToolItem("Check for Updates…", IconKind.DOWNLOAD, e -> startBackgroundUpdateCheck(true)));
         menu.add(simpleToolItem("What's New in v2.0…", IconKind.SPARKLE, e -> openWhatsNewDialog()));
         menu.show(anchor, 0, anchor.getHeight() + 2);
     }
@@ -2717,6 +2811,66 @@ public class StickerStudioApp extends JFrame {
         mi.setBorder(new EmptyBorder(6, 12, 6, 16));
         mi.addActionListener(al);
         return mi;
+    }
+
+    private int getSelectedDpi() {
+        String raw = cmbDpi != null ? String.valueOf(cmbDpi.getSelectedItem()) : "300";
+        String digits = raw.replaceAll("[^0-9]", "");
+        try {
+            return digits.isEmpty() ? 300 : Integer.parseInt(digits);
+        } catch (NumberFormatException ex) {
+            return 300;
+        }
+    }
+
+    private void openPreflightDialog() {
+        int dpi = getSelectedDpi();
+        double safeMarginMm = spnMargin != null ? ((Number) spnMargin.getValue()).doubleValue() : 5.0;
+        PreflightChecker.Report report = PreflightChecker.checkSheets(multiPages, dpi, Math.max(0.0, safeMarginMm - 1.0));
+
+        JDialog dlg = new JDialog(this, "Preflight Check — Print & Cut", true);
+        dlg.setSize(520, 380);
+        dlg.setLayout(new BorderLayout(0, 0));
+        dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
+
+        JPanel hdr = new JPanel(new BorderLayout(10, 0));
+        hdr.setBackground(StudioTheme.BG_SHELL);
+        hdr.setBorder(new EmptyBorder(12, 16, 12, 16));
+        String badgeText = report.hasErrors() ? "ERRORS FOUND" : (report.warnCount > 0 ? "WARNINGS" : "READY TO PRINT");
+        Color badgeColor = report.hasErrors() ? StudioTheme.DANGER : (report.warnCount > 0 ? new Color(217, 155, 46) : new Color(46, 169, 127));
+        JLabel title = new JLabel("Print & Cut Preflight Report (" + dpi + " DPI)");
+        title.setFont(StudioTheme.FONT_BODY_BOLD);
+        title.setForeground(StudioTheme.TEXT_PRIMARY);
+        JLabel statusBadge = new JLabel("  " + badgeText + "  ");
+        statusBadge.setFont(StudioTheme.FONT_SMALL_BOLD);
+        statusBadge.setOpaque(true);
+        statusBadge.setBackground(badgeColor);
+        statusBadge.setForeground(Color.WHITE);
+        hdr.add(title, BorderLayout.WEST);
+        hdr.add(statusBadge, BorderLayout.EAST);
+
+        JTextArea area = new JTextArea(report.formatSummary());
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        area.setBackground(StudioTheme.BG_CANVAS);
+        area.setForeground(StudioTheme.TEXT_PRIMARY);
+        area.setBorder(new EmptyBorder(12, 14, 12, 14));
+        JScrollPane sp = new JScrollPane(area);
+        sp.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, StudioTheme.BORDER));
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+        foot.setBackground(StudioTheme.BG_SHELL);
+        StudioButton btnClose = new StudioButton("Close", null, ButtonVariant.PRIMARY);
+        btnClose.addActionListener(e -> dlg.dispose());
+        foot.add(btnClose);
+
+        dlg.add(hdr, BorderLayout.NORTH);
+        dlg.add(sp, BorderLayout.CENTER);
+        dlg.add(foot, BorderLayout.SOUTH);
+        dlg.setLocationRelativeTo(this);
+        dlg.setVisible(true);
     }
 
     private void addGeneratedPhoto(String name, BufferedImage img) {
@@ -2977,6 +3131,108 @@ public class StickerStudioApp extends JFrame {
         dlg.setVisible(true);
     }
 
+    // ── Live In-App Update Banner & Hot-Reload ───────────────────────
+    private JPanel buildUpdateBanner() {
+        JPanel banner = new JPanel(new BorderLayout(10, 0));
+        banner.setBackground(new Color(26, 62, 102));
+        banner.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.ACCENT),
+                new EmptyBorder(6, 14, 6, 14)));
+        lblUpdateText = new JLabel(" ");
+        lblUpdateText.setFont(StudioTheme.FONT_SMALL_BOLD);
+        lblUpdateText.setForeground(Color.WHITE);
+
+        JPanel acts = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        acts.setOpaque(false);
+        btnUpdateNow = new StudioButton("Update Now", IconKind.DOWNLOAD, ButtonVariant.PRIMARY);
+        btnUpdateNow.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnUpdateNow.setPreferredSize(new Dimension(118, 24));
+        btnUpdateNow.addActionListener(e -> performInPlaceUpdate());
+
+        StudioButton bDismiss = new StudioButton("×", null, ButtonVariant.GHOST);
+        bDismiss.setFont(StudioTheme.FONT_SMALL_BOLD);
+        bDismiss.setPreferredSize(new Dimension(28, 24));
+        bDismiss.setToolTipText("Dismiss update notice");
+        bDismiss.addActionListener(e -> banner.setVisible(false));
+
+        acts.add(btnUpdateNow);
+        acts.add(bDismiss);
+        banner.add(lblUpdateText, BorderLayout.CENTER);
+        banner.add(acts, BorderLayout.EAST);
+        banner.setVisible(false);
+        return banner;
+    }
+
+    private void startBackgroundUpdateCheck(boolean userInitiated) {
+        if (userInitiated) {
+            setStatus("Checking for updates…", StudioTheme.CYAN);
+        }
+        Thread t = new Thread(() -> {
+            if (!userInitiated) {
+                try { Thread.sleep(2000); } catch (InterruptedException ignored) { return; }
+            }
+            AutoUpdater.UpdateInfo info = AutoUpdater.checkForUpdates();
+            SwingUtilities.invokeLater(() -> {
+                if (info != null) {
+                    pendingUpdate = info;
+                    lblUpdateText.setText("Update v" + info.latestVersion + " available — " + info.shortDescription);
+                    lblUpdateText.setToolTipText(info.title + " — " + info.shortDescription);
+                    updateBanner.setVisible(true);
+                    updateBanner.revalidate();
+                    setStatus("Update v" + info.latestVersion + " available", StudioTheme.ACCENT_HOVER);
+                } else if (userInitiated) {
+                    JOptionPane.showMessageDialog(this,
+                            "You are running the latest version (v" + AutoUpdater.CURRENT_VERSION + ").",
+                            "Up to Date", JOptionPane.INFORMATION_MESSAGE);
+                    setStatus("Up to date (v" + AutoUpdater.CURRENT_VERSION + ")", StudioTheme.SUCCESS);
+                }
+            });
+        }, "ssp-update-check");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void performInPlaceUpdate() {
+        AutoUpdater.UpdateInfo info = pendingUpdate;
+        if (info == null) return;
+        btnUpdateNow.setEnabled(false);
+        btnUpdateNow.setText("Updating…");
+
+        Thread t = new Thread(() -> {
+            try {
+                File updatesDir = new File(new File(System.getProperty("user.home"), ".sticker_studio_pro"), "updates");
+                File staged = AutoUpdater.downloadAndVerify(info, updatesDir,
+                        msg -> SwingUtilities.invokeLater(() -> lblUpdateText.setText(msg)));
+
+                SwingUtilities.invokeLater(() -> {
+                    lblUpdateText.setText("Launching v" + info.latestVersion + "…");
+                    if (AutoUpdater.hotLaunchInPlace(staged)) {
+                        setStatus("Updated to v" + info.latestVersion + " in place", StudioTheme.SUCCESS);
+                        dispose();
+                    } else {
+                        btnUpdateNow.setEnabled(true);
+                        btnUpdateNow.setText("Update Now");
+                        JOptionPane.showMessageDialog(this,
+                                "Update downloaded and verified at:\n" + staged.getAbsolutePath()
+                                        + "\nReopen the app to finish switching.",
+                                "Update Ready", JOptionPane.INFORMATION_MESSAGE);
+                    }
+                });
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> {
+                    btnUpdateNow.setEnabled(true);
+                    btnUpdateNow.setText("Update Now");
+                    lblUpdateText.setText("Update failed: " + ex.getMessage());
+                    JOptionPane.showMessageDialog(this,
+                            "Could not apply update:\n" + ex.getMessage(),
+                            "Update Error", JOptionPane.ERROR_MESSAGE);
+                });
+            }
+        }, "ssp-update-install");
+        t.setDaemon(true);
+        t.start();
+    }
+
     // ── #8 Auto-Save Crash Recovery Banner ───────────────────────────
     private JPanel buildRecoveryBanner() {
         JPanel banner = new JPanel(new BorderLayout(10, 0));
@@ -3064,50 +3320,127 @@ public class StickerStudioApp extends JFrame {
     }
 
     private void openCurvedTextDialog() {
-        JDialog dlg = new JDialog(this, "Curved / Circle Text Label", true);
+        JDialog dlg = new JDialog(this, "Custom Logo / Circle Badge Studio", true);
         dlg.getContentPane().setBackground(StudioTheme.BG_PANEL);
         dlg.setLayout(new BorderLayout(0, 0));
-        dlg.setSize(720, 440);
+        dlg.setSize(780, 520);
 
         JPanel hdr = new JPanel(new BorderLayout());
         hdr.setBackground(StudioTheme.BG_SHELL);
         hdr.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.BORDER),
                 new EmptyBorder(12, 18, 12, 18)));
-        JLabel t = new JLabel("Curved / Circle Text Label");
+        JLabel t = new JLabel("Custom Logo / Circle Badge Studio");
         t.setFont(StudioTheme.FONT_TITLE);
         t.setForeground(StudioTheme.TEXT_PRIMARY);
         hdr.add(t, BorderLayout.WEST);
 
-        JTextField tf = new JTextField("HANDMADE WITH LOVE", 22);
-        tf.setBackground(StudioTheme.BG_INPUT);
-        tf.setForeground(StudioTheme.TEXT_PRIMARY);
-        tf.setCaretColor(StudioTheme.ACCENT_HOVER);
-        tf.setFont(StudioTheme.FONT_BODY_BOLD);
-        tf.setBorder(BorderFactory.createCompoundBorder(
+        JTextField tfTop = new JTextField("HANDMADE WITH LOVE", 22);
+        tfTop.setBackground(StudioTheme.BG_INPUT);
+        tfTop.setForeground(StudioTheme.TEXT_PRIMARY);
+        tfTop.setCaretColor(StudioTheme.ACCENT_HOVER);
+        tfTop.setFont(StudioTheme.FONT_BODY_BOLD);
+        tfTop.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1, false),
                 new EmptyBorder(6, 10, 6, 10)));
-        JComboBox<String> cmbFont = StudioTheme.createFontComboBox();
 
+        JTextField tfBot = new JTextField("", 22);
+        tfBot.setBackground(StudioTheme.BG_INPUT);
+        tfBot.setForeground(StudioTheme.TEXT_PRIMARY);
+        tfBot.setCaretColor(StudioTheme.ACCENT_HOVER);
+        tfBot.setFont(StudioTheme.FONT_BODY);
+        tfBot.setToolTipText("Optional bottom curved text (e.g. EST. 2026)");
+        tfBot.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1, false),
+                new EmptyBorder(6, 10, 6, 10)));
+
+        JComboBox<String> cmbFont = StudioTheme.createFontComboBox();
         ColorPickerField pickText = new ColorPickerField(Color.WHITE);
         ColorPickerField pickBg = new ColorPickerField(StudioTheme.ACCENT);
         ColorPickerField pickBorder = new ColorPickerField(Color.WHITE);
 
+        final BufferedImage[] logoHolder = { null };
+        final String[] logoNameHolder = { "No logo selected" };
+        JLabel lblLogoName = new JLabel("No logo selected");
+        lblLogoName.setFont(StudioTheme.FONT_MICRO);
+        lblLogoName.setForeground(StudioTheme.TEXT_MUTED);
+        lblLogoName.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JSlider sldLogoScale = new JSlider(40, 220, 92);
+        sldLogoScale.setOpaque(false);
+        sldLogoScale.setEnabled(false);
+        JLabel lblScaleVal = new JLabel("92%");
+        lblScaleVal.setFont(StudioTheme.FONT_SMALL_BOLD);
+        lblScaleVal.setForeground(StudioTheme.TEXT_SECONDARY);
+        lblScaleVal.setPreferredSize(new Dimension(38, 20));
+        lblScaleVal.setHorizontalAlignment(SwingConstants.RIGHT);
+
         JPanel previewBox = createPreviewBox("LIVE BADGE PREVIEW", () ->
-                StudioExtras.renderCurvedText(tf.getText(), (String) cmbFont.getSelectedItem(),
-                        460, pickText.getColor(), pickBg.getColor(), pickBorder.getColor(), 12));
+                StudioExtras.renderCurvedText(
+                        tfTop.getText(),
+                        tfBot.getText(),
+                        (String) cmbFont.getSelectedItem(),
+                        460,
+                        pickText.getColor(),
+                        pickBg.getColor(),
+                        pickBorder.getColor(),
+                        12,
+                        logoHolder[0],
+                        sldLogoScale.getValue() / 100.0));
 
         JPanel controls = new JPanel();
         controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
-        controls.setPreferredSize(new Dimension(282, 0));
+        controls.setPreferredSize(new Dimension(304, 0));
         controls.setBackground(StudioTheme.BG_PANEL);
         controls.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 1, 0, 0, StudioTheme.BORDER),
                 new EmptyBorder(14, 14, 14, 14)));
-        tf.setAlignmentX(Component.LEFT_ALIGNMENT);
-        tf.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
-        controls.add(tf);
+
+        JLabel lTop = new JLabel("Top Arc Text");
+        lTop.setFont(StudioTheme.FONT_MICRO);
+        lTop.setForeground(StudioTheme.TEXT_MUTED);
+        lTop.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(lTop);
+        controls.add(Box.createVerticalStrut(3));
+        tfTop.setAlignmentX(Component.LEFT_ALIGNMENT);
+        tfTop.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        controls.add(tfTop);
+        controls.add(Box.createVerticalStrut(8));
+
+        JLabel lBot = new JLabel("Bottom Arc Text (optional)");
+        lBot.setFont(StudioTheme.FONT_MICRO);
+        lBot.setForeground(StudioTheme.TEXT_MUTED);
+        lBot.setAlignmentX(Component.LEFT_ALIGNMENT);
+        controls.add(lBot);
+        controls.add(Box.createVerticalStrut(3));
+        tfBot.setAlignmentX(Component.LEFT_ALIGNMENT);
+        tfBot.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        controls.add(tfBot);
         controls.add(Box.createVerticalStrut(10));
+
+        // Center Logo / Image picker controls
+        JPanel logoBtnRow = new JPanel(new GridLayout(1, 2, 6, 0));
+        logoBtnRow.setOpaque(false);
+        logoBtnRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        logoBtnRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        StudioButton btnPickLogo = new StudioButton("Add Logo…", IconKind.FILE_IMG, ButtonVariant.PRIMARY);
+        btnPickLogo.setFont(StudioTheme.FONT_SMALL_BOLD);
+        StudioButton btnClearLogo = new StudioButton("Remove", IconKind.TRASH, ButtonVariant.SECONDARY);
+        btnClearLogo.setFont(StudioTheme.FONT_SMALL_BOLD);
+        btnClearLogo.setEnabled(false);
+        logoBtnRow.add(btnPickLogo);
+        logoBtnRow.add(btnClearLogo);
+        controls.add(logoBtnRow);
+        controls.add(Box.createVerticalStrut(4));
+        controls.add(lblLogoName);
+        controls.add(Box.createVerticalStrut(6));
+        JPanel scaleWrap = new JPanel(new BorderLayout(6, 0));
+        scaleWrap.setOpaque(false);
+        scaleWrap.add(sldLogoScale, BorderLayout.CENTER);
+        scaleWrap.add(lblScaleVal, BorderLayout.EAST);
+        controls.add(StudioTheme.formRow("Logo Scale", scaleWrap));
+        controls.add(Box.createVerticalStrut(10));
+
         controls.add(StudioTheme.formRow("Font (↑↓ / scroll)", cmbFont));
         controls.add(Box.createVerticalStrut(6));
         controls.add(StudioTheme.formRow("Text Color", pickText));
@@ -3123,10 +3456,47 @@ public class StickerStudioApp extends JFrame {
         controls.add(tip);
         controls.add(Box.createVerticalGlue());
 
-        tf.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+        btnPickLogo.addActionListener(e -> {
+            File[] picked = StudioImagePicker.showOpenDialog(StickerStudioApp.this, "Select Logo or Image");
+            if (picked == null || picked.length == 0) return;
+            File f = picked[0];
+            try {
+                SecurityGuard.validateImageFile(f);
+                BufferedImage img = engine.loadImage(f);
+                if (img == null) throw new Exception("Unsupported image format.");
+                logoHolder[0] = img;
+                logoNameHolder[0] = f.getName();
+                lblLogoName.setText("Logo: " + f.getName());
+                lblLogoName.setForeground(StudioTheme.SUCCESS);
+                btnClearLogo.setEnabled(true);
+                sldLogoScale.setEnabled(true);
+                previewBox.repaint();
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dlg, "Could not load logo image:\n" + ex.getMessage(),
+                        "Logo Load Error", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+
+        btnClearLogo.addActionListener(e -> {
+            logoHolder[0] = null;
+            logoNameHolder[0] = "No logo selected";
+            lblLogoName.setText("No logo selected");
+            lblLogoName.setForeground(StudioTheme.TEXT_MUTED);
+            btnClearLogo.setEnabled(false);
+            sldLogoScale.setEnabled(false);
+            previewBox.repaint();
+        });
+
+        javax.swing.event.DocumentListener dl = new javax.swing.event.DocumentListener() {
             @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
             @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
             @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { previewBox.repaint(); }
+        };
+        tfTop.getDocument().addDocumentListener(dl);
+        tfBot.getDocument().addDocumentListener(dl);
+        sldLogoScale.addChangeListener(e -> {
+            lblScaleVal.setText(sldLogoScale.getValue() + "%");
+            previewBox.repaint();
         });
         cmbFont.addActionListener(e -> previewBox.repaint());
         pickText.addChangeListener(previewBox::repaint);
@@ -3140,12 +3510,20 @@ public class StickerStudioApp extends JFrame {
         cancel.addActionListener(e -> dlg.dispose());
         StudioButton add = new StudioButton("Add to Sheet", IconKind.PLUS, ButtonVariant.PRIMARY);
         add.addActionListener(e -> {
-            String text = tf.getText();
-            if (text == null || text.isBlank()) return;
-            BufferedImage img = StudioExtras.renderCurvedText(text, (String) cmbFont.getSelectedItem(),
-                    640, pickText.getColor(), pickBg.getColor(), pickBorder.getColor(), 14);
-            addGeneratedPhoto("curved_badge.png", img);
-            setStatus("Added curved badge (" + cmbFont.getSelectedItem() + ")", StudioTheme.SUCCESS);
+            if (tfTop.getText().isBlank() && tfBot.getText().isBlank() && logoHolder[0] == null) return;
+            BufferedImage img = StudioExtras.renderCurvedText(
+                    tfTop.getText(),
+                    tfBot.getText(),
+                    (String) cmbFont.getSelectedItem(),
+                    800,
+                    pickText.getColor(),
+                    pickBg.getColor(),
+                    pickBorder.getColor(),
+                    16,
+                    logoHolder[0],
+                    sldLogoScale.getValue() / 100.0);
+            addGeneratedPhoto(logoHolder[0] != null ? "custom_logo_badge.png" : "curved_badge.png", img);
+            setStatus("Added custom logo badge (" + cmbFont.getSelectedItem() + ")", StudioTheme.SUCCESS);
             dlg.dispose();
         });
         foot.add(cancel);

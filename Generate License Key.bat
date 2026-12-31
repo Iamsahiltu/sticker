@@ -10,10 +10,15 @@ if exist "%JAVA_BIN%\javac.exe" (
 )
 
 if not exist "%~dp0java\out" mkdir "%~dp0java\out"
-"%JAVAC%" -encoding UTF-8 -d "%~dp0java\out" "%~dp0java\src\sticker\SecurityGuard.java" "%~dp0java\src\sticker\LicenseManager.java" "%~dp0java\src\sticker\KeyGen.java"
+if not exist "%~dp0tools\keygen\out" mkdir "%~dp0tools\keygen\out"
+
+"%JAVAC%" -encoding UTF-8 -d "%~dp0java\out" "%~dp0java\src\sticker\SecurityGuard.java" "%~dp0java\src\sticker\LicenseManager.java"
+if %errorlevel% neq 0 pause & exit /b 1
+
+"%JAVAC%" -encoding UTF-8 -cp "%~dp0java\out" -d "%~dp0tools\keygen\out" "%~dp0tools\keygen\KeyGen.java"
 if %errorlevel% neq 0 pause & exit /b 1
 
 set /p CUST="Enter Customer Name / Code (e.g. JOHNDOE): "
 set /p MID="Enter Customer Machine ID (8 hex chars, leave blank for THIS PC): "
-"%JAVA%" -cp "%~dp0java\out" sticker.KeyGen "%CUST%" "%MID%"
+"%JAVA%" -cp "%~dp0tools\keygen\out;%~dp0java\out" KeyGen "%CUST%" "%MID%"
 pause

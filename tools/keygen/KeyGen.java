@@ -1,5 +1,9 @@
-package sticker;
+import sticker.LicenseManager;
 
+/**
+ * Seller-only unique machine-bound license key generator.
+ * Kept outside java/src/sticker so it is NEVER packaged into StickerStudioPro.jar.
+ */
 public class KeyGen {
     public static void main(String[] args) {
         String customer = args.length > 0 && !args[0].isBlank() ? args[0] : "USER";
