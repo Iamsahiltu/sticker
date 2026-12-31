@@ -354,7 +354,48 @@
   let sourceLabel = "enhanced-artwork.webp";
   let lastBgInfo = { state: "transparent", removedPct: 0 };
 
-  // Matches StickerEngine.removeBackground: border flood-fill + 1px feathering (only runs when image has no BG removed yet)
+  function estimateBorderBackground(raw, w, h) {
+    const rs = [], gs = [], bs = [];
+    const pushPx = (idx) => {
+      const i = idx * 4;
+      if (raw[i + 3] > 20) {
+        rs.push(raw[i]);
+        gs.push(raw[i + 1]);
+        bs.push(raw[i + 2]);
+      }
+    };
+    const stepX = Math.max(1, Math.floor(w / 16));
+    const stepY = Math.max(1, Math.floor(h / 16));
+    // Sample top edge & upper 75% left/right edges so bottom foreground crops (suits/torsos) do not skew backdrop color
+    for (let x = 0; x < w; x += stepX) pushPx(x);
+    pushPx(w - 1);
+    const maxSideY = Math.max(1, Math.floor(h * 0.75));
+    for (let y = stepY; y < maxSideY; y += stepY) {
+      pushPx(y * w);
+      pushPx(y * w + (w - 1));
+    }
+    if (rs.length === 0) return [255, 255, 255];
+    rs.sort((a, b) => a - b);
+    gs.sort((a, b) => a - b);
+    bs.sort((a, b) => a - b);
+    const mid = rs.length >> 1;
+    return [rs[mid], gs[mid], bs[mid]];
+  }
+
+  function isBgMatch(r, g, b, bgR, bgG, bgB, tolSq) {
+    const dr = r - bgR;
+    const dg = g - bgG;
+    const db = b - bgB;
+    const meanD = (dr + dg + db) / 3;
+    const cdR = dr - meanD;
+    const cdG = dg - meanD;
+    const cdB = db - meanD;
+    const chromaSq = cdR * cdR + cdG * cdG + cdB * cdB;
+    // Weight chromaticity shift strongly so warm skin highlights / collars never bleed into neutral white/gray studio backdrops
+    return (dr * dr + dg * dg + db * db + chromaSq * 6.0) <= tolSq;
+  }
+
+  // Edge-connected flood-fill BG remover with chroma protection (only runs when image has no BG removed yet)
   function processSourceWithBgRemover() {
     if (!cmykRawData) return;
     const w = cmykSourceW;
@@ -369,7 +410,7 @@
 
     const alreadyTransparent = transparentPx > totalPx * 0.05;
     const bgEnabled = Boolean(cmykBgToggle && cmykBgToggle.checked);
-    const tol = cmykBgTol ? Math.max(8, Math.min(80, Number(cmykBgTol.value) || 32)) : 32;
+    const tol = cmykBgTol ? Math.max(6, Math.min(70, Number(cmykBgTol.value) || 22)) : 22;
     if (cmykBgTolVal) cmykBgTolVal.textContent = String(tol);
 
     const tolPill = cmykBgTol && cmykBgTol.closest ? cmykBgTol.closest(".tol-pill") : null;
@@ -388,20 +429,7 @@
       return;
     }
 
-    const cornerIndices = [0, w - 1, (h - 1) * w, h * w - 1];
-    let sumR = 0, sumG = 0, sumB = 0, opaqueCorners = 0;
-    for (let c = 0; c < cornerIndices.length; c++) {
-      const idx = cornerIndices[c] * 4;
-      if (raw[idx + 3] > 20) {
-        sumR += raw[idx];
-        sumG += raw[idx + 1];
-        sumB += raw[idx + 2];
-        opaqueCorners++;
-      }
-    }
-    const bgR = opaqueCorners > 0 ? Math.round(sumR / opaqueCorners) : 255;
-    const bgG = opaqueCorners > 0 ? Math.round(sumG / opaqueCorners) : 255;
-    const bgB = opaqueCorners > 0 ? Math.round(sumB / opaqueCorners) : 255;
+    const [bgR, bgG, bgB] = estimateBorderBackground(raw, w, h);
 
     const visited = new Uint8Array(totalPx);
     const isBg = new Uint8Array(totalPx);
@@ -434,10 +462,7 @@
       const p = queue[head++];
       const i = p * 4;
       const a = raw[i + 3];
-      const dr = raw[i] - bgR;
-      const dg = raw[i + 1] - bgG;
-      const db = raw[i + 2] - bgB;
-      if (a < 20 || (dr * dr + dg * dg + db * db) <= tolSq) {
+      if (a < 20 || isBgMatch(raw[i], raw[i + 1], raw[i + 2], bgR, bgG, bgB, tolSq)) {
         isBg[p] = 1;
         removedCount++;
         const x = p % w;
@@ -465,7 +490,7 @@
           if (y > 0 && isBg[p - w]) bgNeighbors++;
           if (y + 1 < h && isBg[p + w]) bgNeighbors++;
           if (bgNeighbors > 0) {
-            copy[i + 3] = Math.max(0, Math.round(copy[i + 3] * (1.0 - bgNeighbors * 0.16)));
+            copy[i + 3] = Math.max(0, Math.round(copy[i + 3] * (1.0 - bgNeighbors * 0.2)));
           }
         }
       }
@@ -583,10 +608,43 @@
 
     const hasTransparentBg = transparentCount > w * h * 0.02;
     if (showCut && hasTransparentBg) {
-      const inner = dilateMask(opaque, w, h, 3);
-      const outer = dilateMask(opaque, w, h, 5);
+      // Trace CutContour only around the exterior silhouette (so enclosed holes inside faces/artwork never draw inner magenta loops)
+      const isExterior = new Uint8Array(w * h);
+      const q = new Int32Array(w * h);
+      let qh = 0, qt = 0;
+      const pushExt = (p) => {
+        if (!opaque[p] && !isExterior[p]) {
+          isExterior[p] = 1;
+          q[qt++] = p;
+        }
+      };
+      for (let x = 0; x < w; x++) {
+        pushExt(x);
+        if (h > 1) pushExt((h - 1) * w + x);
+      }
+      for (let y = 1; y < h - 1; y++) {
+        pushExt(y * w);
+        if (w > 1) pushExt(y * w + (w - 1));
+      }
+      while (qh < qt) {
+        const p = q[qh++];
+        const x = p % w;
+        const y = (p - x) / w;
+        if (x > 0) pushExt(p - 1);
+        if (x + 1 < w) pushExt(p + 1);
+        if (y > 0) pushExt(p - w);
+        if (y + 1 < h) pushExt(p + w);
+      }
+
+      const filledSubject = new Uint8Array(w * h);
+      for (let p = 0; p < filledSubject.length; p++) {
+        filledSubject[p] = isExterior[p] ? 0 : 1;
+      }
+
+      const inner = dilateMask(filledSubject, w, h, 3);
+      const outer = dilateMask(filledSubject, w, h, 5);
       for (let p = 0; p < outer.length; p++) {
-        if (!opaque[p]) {
+        if (!filledSubject[p]) {
           const i = p * 4;
           if (outer[p] && !inner[p]) {
             dst[i] = 236;
