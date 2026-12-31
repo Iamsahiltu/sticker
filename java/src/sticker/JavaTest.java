@@ -142,11 +142,11 @@ public class JavaTest {
         assert LicenseManager.verifyKeyForMachine(uk, mid) == null : "Machine-bound key must verify on matching ID";
 
         // 9. Test AutoUpdater version compare & summary extraction
-        assert "2.5.0".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.5.0, got " + AutoUpdater.CURRENT_VERSION;
-        assert !AutoUpdater.isNewerVersion("2.5.0", "2.5.0") : "Same version must not trigger update";
-        assert !AutoUpdater.isNewerVersion("2.5.0", "v2.4.9") : "Older version must not trigger update";
-        assert AutoUpdater.isNewerVersion("2.5.0", "2.5.1") : "Patch bump must trigger update";
-        assert AutoUpdater.isNewerVersion("2.5.0", "v2.6.0") : "Minor bump must trigger update";
+        assert "2.5.1".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.5.1, got " + AutoUpdater.CURRENT_VERSION;
+        assert !AutoUpdater.isNewerVersion("2.5.1", "2.5.1") : "Same version must not trigger update";
+        assert !AutoUpdater.isNewerVersion("2.5.1", "v2.5.0") : "Older version must not trigger update";
+        assert AutoUpdater.isNewerVersion("2.5.1", "2.5.2") : "Patch bump must trigger update";
+        assert AutoUpdater.isNewerVersion("2.5.1", "v2.6.0") : "Minor bump must trigger update";
         String summary = AutoUpdater.summarizeBody("Release 2.5", "## What's New\n- Added **spot colors** for plotters");
         assert summary.contains("What's New") || summary.contains("spot colors") : "Unexpected summary: " + summary;
 

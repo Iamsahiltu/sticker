@@ -4381,23 +4381,87 @@ public class StickerStudioApp extends JFrame {
             previewBox.repaint();
         };
 
+        // Snapshot-based Undo stack inside Custom Shape Studio
+        record ShapeState(int shapeIdx, int modeIdx, int border, int zoom, int wPct, int hPct,
+                          int corner, int sides, int rot, double panX, double panY, Color fill, Color borderCol) {}
+        Deque<ShapeState> shapeUndo = new ArrayDeque<>();
+        boolean[] restoringState = { false };
+        StudioButton btnShapeUndo = new StudioButton("Undo", IconKind.UNDO, ButtonVariant.SECONDARY);
+        btnShapeUndo.setToolTipText("Undo last change inside Shape Studio (Ctrl+Z)");
+        btnShapeUndo.setEnabled(false);
+
+        java.util.function.Supplier<ShapeState> captureState = () -> new ShapeState(
+                cmbShape.getSelectedIndex(), cmbFillMode.getSelectedIndex(),
+                slBorder.getValue(), slImgZoom.getValue(), slWidthPct.getValue(), slHeightPct.getValue(),
+                slCorner.getValue(), slSides.getValue(), slRotate.getValue(),
+                imgPan[0], imgPan[1], pickFillCol.getColor(), pickBorderCol.getColor());
+
+        ShapeState[] lastCommitted = { captureState.get() };
+        Runnable commitUndoSnapshot = () -> {
+            if (restoringState[0]) return;
+            ShapeState cur = captureState.get();
+            if (!cur.equals(lastCommitted[0])) {
+                shapeUndo.push(lastCommitted[0]);
+                if (shapeUndo.size() > 40) shapeUndo.removeLast();
+                lastCommitted[0] = cur;
+                btnShapeUndo.setEnabled(!shapeUndo.isEmpty());
+            }
+        };
+
+        Runnable doShapeUndo = () -> {
+            if (shapeUndo.isEmpty()) return;
+            restoringState[0] = true;
+            try {
+                ShapeState st = shapeUndo.pop();
+                cmbShape.setSelectedIndex(st.shapeIdx());
+                cmbFillMode.setSelectedIndex(st.modeIdx());
+                slBorder.setValue(st.border());
+                slImgZoom.setValue(st.zoom());
+                slWidthPct.setValue(st.wPct());
+                slHeightPct.setValue(st.hPct());
+                slCorner.setValue(st.corner());
+                slSides.setValue(st.sides());
+                slRotate.setValue(st.rot());
+                imgPan[0] = st.panX();
+                imgPan[1] = st.panY();
+                if (st.fill() != null) pickFillCol.setColor(st.fill());
+                if (st.borderCol() != null) pickBorderCol.setColor(st.borderCol());
+                lastCommitted[0] = st;
+                btnShapeUndo.setEnabled(!shapeUndo.isEmpty());
+                previewBox.repaint();
+            } finally {
+                restoringState[0] = false;
+            }
+        };
+        btnShapeUndo.addActionListener(e -> doShapeUndo.run());
+        dlg.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK), "shapeUndo");
+        dlg.getRootPane().getActionMap().put("shapeUndo", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { doShapeUndo.run(); }
+        });
+
         cmbPhoto.addActionListener(e -> {
             imgPan[0] = 0.0;
             imgPan[1] = 0.0;
             slImgZoom.setValue(100);
+            commitUndoSnapshot.run();
             previewBox.repaint();
         });
-        cmbShape.addActionListener(e -> syncPresetDims.run());
-        cmbFillMode.addActionListener(e -> previewBox.repaint());
-        pickFillCol.addChangeListener(previewBox::repaint);
-        pickBorderCol.addChangeListener(previewBox::repaint);
-        slBorder.addChangeListener(e -> previewBox.repaint());
-        slImgZoom.addChangeListener(e -> previewBox.repaint());
-        slWidthPct.addChangeListener(e -> previewBox.repaint());
-        slHeightPct.addChangeListener(e -> previewBox.repaint());
-        slCorner.addChangeListener(e -> previewBox.repaint());
-        slSides.addChangeListener(e -> previewBox.repaint());
-        slRotate.addChangeListener(e -> previewBox.repaint());
+        cmbShape.addActionListener(e -> { syncPresetDims.run(); commitUndoSnapshot.run(); });
+        cmbFillMode.addActionListener(e -> { commitUndoSnapshot.run(); previewBox.repaint(); });
+        pickFillCol.addChangeListener(() -> { commitUndoSnapshot.run(); previewBox.repaint(); });
+        pickBorderCol.addChangeListener(() -> { commitUndoSnapshot.run(); previewBox.repaint(); });
+        for (JSlider sl : new JSlider[]{slBorder, slImgZoom, slWidthPct, slHeightPct, slCorner, slSides, slRotate}) {
+            sl.addChangeListener(e -> {
+                previewBox.repaint();
+                if (!sl.getValueIsAdjusting()) commitUndoSnapshot.run();
+            });
+        }
+        previewBox.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                commitUndoSnapshot.run();
+            }
+        });
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
         foot.setBackground(StudioTheme.BG_SHELL);
@@ -4433,6 +4497,7 @@ public class StickerStudioApp extends JFrame {
             setStatus("Applied " + cmbShape.getSelectedItem() + " shape to " + target.name, StudioTheme.SUCCESS);
             dlg.dispose();
         });
+        foot.add(btnShapeUndo);
         foot.add(cancel);
         foot.add(apply);
         foot.add(addNew);
