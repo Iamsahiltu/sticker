@@ -142,13 +142,21 @@ public class JavaTest {
         assert LicenseManager.verifyKeyForMachine(uk, mid) == null : "Machine-bound key must verify on matching ID";
 
         // 9. Test AutoUpdater version compare & summary extraction
-        assert "2.3.0".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.3.0, got " + AutoUpdater.CURRENT_VERSION;
-        assert !AutoUpdater.isNewerVersion("2.3.0", "2.3.0") : "Same version must not trigger update";
-        assert !AutoUpdater.isNewerVersion("2.3.0", "v2.2.9") : "Older version must not trigger update";
-        assert AutoUpdater.isNewerVersion("2.3.0", "2.3.1") : "Patch bump must trigger update";
-        assert AutoUpdater.isNewerVersion("2.3.0", "v2.4.0") : "Minor bump must trigger update";
-        String summary = AutoUpdater.summarizeBody("Release 2.2", "## What's New\n- Added **spot colors** for plotters");
+        assert "2.4.0".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.4.0, got " + AutoUpdater.CURRENT_VERSION;
+        assert !AutoUpdater.isNewerVersion("2.4.0", "2.4.0") : "Same version must not trigger update";
+        assert !AutoUpdater.isNewerVersion("2.4.0", "v2.3.9") : "Older version must not trigger update";
+        assert AutoUpdater.isNewerVersion("2.4.0", "2.4.1") : "Patch bump must trigger update";
+        assert AutoUpdater.isNewerVersion("2.4.0", "v2.5.0") : "Minor bump must trigger update";
+        String summary = AutoUpdater.summarizeBody("Release 2.5", "## What's New\n- Added **spot colors** for plotters");
         assert summary.contains("What's New") || summary.contains("spot colors") : "Unexpected summary: " + summary;
+
+        // 10. Test WebImageImporter Pinterest HTML extraction
+        assert WebImageImporter.isPinterestUrl("https://www.pinterest.com/pin/123456789/");
+        assert WebImageImporter.isPinterestUrl("https://pin.it/abc123");
+        assert !WebImageImporter.isPinterestUrl("https://example.com/photo.png");
+        String pinHtml = "<html><head><meta property=\"og:image\" content=\"https://i.pinimg.com/736x/aa/bb/cc.jpg\"/></head></html>";
+        String pinImg = WebImageImporter.extractPinterestImageUrl(pinHtml);
+        assert "https://i.pinimg.com/736x/aa/bb/cc.jpg".equals(pinImg) : "Unexpected Pinterest image: " + pinImg;
 
         // 10. Test Swing Desktop App smoke test
         SwingUtilities.invokeAndWait(() -> {

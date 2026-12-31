@@ -175,6 +175,14 @@ public class StickerStudioApp extends JFrame {
                 openFiles();
             }
         });
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK), "pasteImageOrUrl");
+        am.put("pasteImageOrUrl", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                Component fo = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+                if (fo instanceof javax.swing.text.JTextComponent) return;
+                pasteFromClipboardAction();
+            }
+        });
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK), "savePng");
         am.put("savePng", new AbstractAction() {
             public void actionPerformed(ActionEvent e) {
@@ -2782,6 +2790,8 @@ public class StickerStudioApp extends JFrame {
         menu.setBackground(StudioTheme.BG_CARD);
         menu.setBorder(BorderFactory.createLineBorder(StudioTheme.BORDER_STRONG, 1));
         menu.add(simpleToolItem("QR Code Sticker (Scannable)…", IconKind.FILE_IMG, e -> openQrStickerDialog()));
+        menu.add(simpleToolItem("Import from URL / Pinterest…", IconKind.UPLOAD, e -> openUrlImportDialog()));
+        menu.add(simpleToolItem("Paste Image / Link (Ctrl+V)", IconKind.COPY, e -> pasteFromClipboardAction()));
         menu.add(simpleToolItem("Barcode Sticker (Code 39)…", IconKind.FILE_IMG, e -> openBarcodeDialog()));
         menu.add(simpleToolItem("Templates Library…", IconKind.LAYERS, e -> openTemplatesDialog()));
         menu.add(simpleToolItem("Curved / Circle Text Label…", IconKind.ROTATE, e -> openCurvedTextDialog()));
@@ -2871,6 +2881,66 @@ public class StickerStudioApp extends JFrame {
         dlg.add(foot, BorderLayout.SOUTH);
         dlg.setLocationRelativeTo(this);
         dlg.setVisible(true);
+    }
+
+    // ── Import Image from URL / Pinterest / Clipboard (Ctrl+V) ──────
+    private void openUrlImportDialog() {
+        String prefill = WebImageImporter.readClipboardUrl();
+        String url = JOptionPane.showInputDialog(
+                this,
+                "Paste a direct image URL or public Pinterest link (pinterest.com/pin/… or pin.it/…):",
+                "Import from URL / Pinterest",
+                JOptionPane.PLAIN_MESSAGE);
+        if (url == null || url.isBlank()) {
+            if (prefill == null) return;
+            url = prefill;
+        }
+        importImageFromUrlAsync(url.trim());
+    }
+
+    private void pasteFromClipboardAction() {
+        BufferedImage clipImg = WebImageImporter.readClipboardImage();
+        if (clipImg != null) {
+            addGeneratedPhoto("pasted_image.png", clipImg);
+            setStatus("Pasted image from clipboard onto sheet", StudioTheme.SUCCESS);
+            return;
+        }
+        String clipUrl = WebImageImporter.readClipboardUrl();
+        if (clipUrl != null) {
+            importImageFromUrlAsync(clipUrl);
+            return;
+        }
+        setStatus("Clipboard has no image or URL (copy an image in Google Photos / Pinterest first)", StudioTheme.CYAN);
+    }
+
+    private void importImageFromUrlAsync(String url) {
+        setStatus(WebImageImporter.isPinterestUrl(url) ? "Fetching image from Pinterest…" : "Downloading image from URL…",
+                StudioTheme.CYAN);
+        Thread t = new Thread(() -> {
+            WebImageImporter.ImportedImage res = null;
+            try {
+                res = WebImageImporter.downloadFromUrl(url);
+                BufferedImage img = engine.loadImage(res.tempFile);
+                if (img == null) throw new IOException("Downloaded file is not a readable image.");
+                String name = res.suggestedName;
+                SwingUtilities.invokeLater(() -> {
+                    addGeneratedPhoto(name, img);
+                    setStatus("Imported " + name + " from web", StudioTheme.SUCCESS);
+                });
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> {
+                    setStatus("Import failed: " + ex.getMessage(), StudioTheme.DANGER);
+                    JOptionPane.showMessageDialog(this, "Could not import image:\n" + ex.getMessage(),
+                            "URL / Pinterest Import Error", JOptionPane.ERROR_MESSAGE);
+                });
+            } finally {
+                if (res != null && res.tempFile != null) {
+                    res.tempFile.delete();
+                }
+            }
+        }, "ssp-web-import");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void addGeneratedPhoto(String name, BufferedImage img) {
