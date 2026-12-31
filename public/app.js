@@ -210,6 +210,412 @@
   });
   updateEstimator();
 
+  // Live RGB -> DeviceCMYK & CutContour Pre-Press Demo
+  const cmykColorInput = document.getElementById("cmyk-color-input");
+  const cmykHexInput = document.getElementById("cmyk-hex-input");
+  const cmykPresets = Array.from(document.querySelectorAll("[data-cmyk-preset]"));
+  const cmykRgbChip = document.getElementById("cmyk-rgb-chip");
+  const cmykProofChip = document.getElementById("cmyk-proof-chip");
+  const cmykRgbReadout = document.getElementById("cmyk-rgb-readout");
+  const cmykTacReadout = document.getElementById("cmyk-tac-readout");
+  const cmykValC = document.getElementById("cmyk-val-c");
+  const cmykValM = document.getElementById("cmyk-val-m");
+  const cmykValY = document.getElementById("cmyk-val-y");
+  const cmykValK = document.getElementById("cmyk-val-k");
+  const cmykBarC = document.getElementById("cmyk-bar-c");
+  const cmykBarM = document.getElementById("cmyk-bar-m");
+  const cmykBarY = document.getElementById("cmyk-bar-y");
+  const cmykBarK = document.getElementById("cmyk-bar-k");
+  const cmykGamutNote = document.getElementById("cmyk-gamut-note");
+  const cmykPdfOps = document.getElementById("cmyk-pdf-ops");
+  const cmykCanvas = document.getElementById("cmyk-canvas");
+  const cmykModeBtns = Array.from(document.querySelectorAll("[data-cmyk-mode]"));
+  const cmykCutToggle = document.getElementById("cmyk-cut-toggle");
+  const cmykVinylToggle = document.getElementById("cmyk-vinyl-toggle");
+  const cmykFileUpload = document.getElementById("cmyk-file-upload");
+  const cmykResetBtn = document.getElementById("cmyk-reset-sample");
+  const cmykCanvasStatus = document.getElementById("cmyk-canvas-status");
+
+  function rgbToCmyk(r, g, b) {
+    const max = Math.max(r, g, b);
+    if (max <= 0) return [0, 0, 0, 255];
+    const k = 255 - max;
+    const c = Math.max(0, Math.min(255, Math.round(((max - r) * 255) / max)));
+    const m = Math.max(0, Math.min(255, Math.round(((max - g) * 255) / max)));
+    const y = Math.max(0, Math.min(255, Math.round(((max - b) * 255) / max)));
+    return [c, m, y, k];
+  }
+
+  function cmykToProofRgb(c, m, y, k, simulateVinyl) {
+    const kFactor = 255 - k;
+    let r = Math.round(((255 - c) * kFactor) / 255);
+    let g = Math.round(((255 - m) * kFactor) / 255);
+    let b = Math.round(((255 - y) * kFactor) / 255);
+    if (simulateVinyl) {
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      if (chroma > 110) {
+        const pull = Math.min(0.24, ((chroma - 110) / 145) * 0.24);
+        r = Math.round(r + (lum - r) * pull);
+        g = Math.round(g + (lum - g) * pull);
+        b = Math.round(b + (lum - b) * pull);
+      }
+      r = Math.max(12, Math.min(252, r));
+      g = Math.max(12, Math.min(252, g));
+      b = Math.max(13, Math.min(250, b));
+    }
+    return [r, g, b];
+  }
+
+  function parseHexColor(hex) {
+    const clean = String(hex || "").trim().replace(/^#/, "");
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16)
+    ];
+  }
+
+  function toHex(r, g, b) {
+    return "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0").toUpperCase()).join("");
+  }
+
+  function updateCmykInspector(r, g, b, syncInputs) {
+    const hex = toHex(r, g, b);
+    const [c, m, y, k] = rgbToCmyk(r, g, b);
+    const simulateVinyl = Boolean(cmykVinylToggle && cmykVinylToggle.checked);
+    const [pr, pg, pb] = cmykToProofRgb(c, m, y, k, simulateVinyl);
+
+    const pct = (v) => ((v * 100) / 255).toFixed(1);
+    const dec = (v) => (v / 255).toFixed(3);
+    const tac = (((c + m + y + k) * 100) / 255).toFixed(1);
+
+    if (syncInputs) {
+      if (cmykColorInput) cmykColorInput.value = hex.toLowerCase();
+      if (cmykHexInput) cmykHexInput.value = hex;
+    }
+    cmykPresets.forEach((btn) => {
+      btn.classList.toggle("is-active", (btn.dataset.cmykPreset || "").toUpperCase() === hex);
+    });
+
+    if (cmykRgbChip) cmykRgbChip.style.backgroundColor = `rgb(${r}, ${g}, ${b})`;
+    if (cmykProofChip) cmykProofChip.style.backgroundColor = `rgb(${pr}, ${pg}, ${pb})`;
+    if (cmykRgbReadout) cmykRgbReadout.textContent = `rgb(${r}, ${g}, ${b})`;
+    if (cmykTacReadout) cmykTacReadout.textContent = `TAC ${tac}%`;
+
+    if (cmykValC) cmykValC.textContent = `${pct(c)}% (${c}/255)`;
+    if (cmykValM) cmykValM.textContent = `${pct(m)}% (${m}/255)`;
+    if (cmykValY) cmykValY.textContent = `${pct(y)}% (${y}/255)`;
+    if (cmykValK) cmykValK.textContent = `${pct(k)}% (${k}/255)`;
+
+    if (cmykBarC) cmykBarC.style.width = `${pct(c)}%`;
+    if (cmykBarM) cmykBarM.style.width = `${pct(m)}%`;
+    if (cmykBarY) cmykBarY.style.width = `${pct(y)}%`;
+    if (cmykBarK) cmykBarK.style.width = `${pct(k)}%`;
+
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    const isNeon = chroma > 180 && (g > 210 || (r > 230 && b > 190));
+    if (cmykGamutNote) {
+      cmykGamutNote.classList.toggle("is-warning", isNeon);
+      if (r === 0 && g === 0 && b === 0) {
+        cmykGamutNote.innerHTML = "Pure black isolates cleanly to <strong>0% C / 0% M / 0% Y / 100% K</strong> — zero 4-color bleed on barcodes and fine text.";
+      } else if (r === 255 && g === 255 && b === 255) {
+        cmykGamutNote.innerHTML = "Pure white drops cleanly to <strong>0% C / 0% M / 0% Y / 0% K</strong> (unprinted white vinyl substrate).";
+      } else if (isNeon) {
+        cmykGamutNote.innerHTML = "<strong>Out-of-gamut neon RGB:</strong> Glowing LED neon looks brighter than physical CMYK ink on vinyl. Toggle <em>Vinyl Gamut</em> to preview coated press softness while <code>DeviceCMYK</code> keeps exact chromatic hue ratios.";
+      } else {
+        cmykGamutNote.innerHTML = "Exact ratio preserved by <code>StickerEngine.rgbToCmyk</code>. Click any pixel on the artwork preview right &rarr; to sample real ink plates.";
+      }
+    }
+
+    if (cmykPdfOps) {
+      cmykPdfOps.textContent =
+        `/ColorSpace /DeviceCMYK\n` +
+        `/CSCut [/Separation /CutContour /DeviceCMYK ...]\n` +
+        `${dec(c)} ${dec(m)} ${dec(y)} ${dec(k)} k  % Active fill separation (${hex})\n` +
+        `/CSCut CS 1 SCN            % Vector CutContour magenta (0 1 0 0 K)`;
+    }
+  }
+
+  let cmykSourceData = null;
+  let cmykSourceW = 420;
+  let cmykSourceH = 420;
+  let activeCmykMode = "cmyk";
+  let sourceLabel = "enhanced-artwork.webp";
+
+  function dilateMask(src, w, h, radius) {
+    const tmp = new Uint8Array(w * h);
+    const out = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        if (src[row + x]) {
+          const x0 = Math.max(0, x - radius);
+          const x1 = Math.min(w - 1, x + radius);
+          for (let xi = x0; xi <= x1; xi++) tmp[row + xi] = 1;
+        }
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        if (tmp[y * w + x]) {
+          const y0 = Math.max(0, y - radius);
+          const y1 = Math.min(h - 1, y + radius);
+          for (let yi = y0; yi <= y1; yi++) out[yi * w + x] = 1;
+        }
+      }
+    }
+    return out;
+  }
+
+  function renderCmykCanvas() {
+    if (!cmykCanvas || !cmykSourceData) return;
+    const ctx = cmykCanvas.getContext("2d");
+    const w = cmykSourceW;
+    const h = cmykSourceH;
+    cmykCanvas.width = w;
+    cmykCanvas.height = h;
+
+    const src = cmykSourceData.data;
+    const outImg = ctx.createImageData(w, h);
+    const dst = outImg.data;
+    const showCut = Boolean(cmykCutToggle && cmykCutToggle.checked);
+    const simulateVinyl = Boolean(cmykVinylToggle && cmykVinylToggle.checked);
+
+    let transparentCount = 0;
+    const opaque = new Uint8Array(w * h);
+
+    for (let i = 0, p = 0; i < src.length; i += 4, p++) {
+      const r = src[i];
+      const g = src[i + 1];
+      const b = src[i + 2];
+      const a = src[i + 3];
+      if (a <= 24) {
+        transparentCount++;
+      } else {
+        opaque[p] = 1;
+      }
+
+      if (a === 0) {
+        dst[i] = 0;
+        dst[i + 1] = 0;
+        dst[i + 2] = 0;
+        dst[i + 3] = 0;
+        continue;
+      }
+
+      if (activeCmykMode === "rgb") {
+        dst[i] = r;
+        dst[i + 1] = g;
+        dst[i + 2] = b;
+        dst[i + 3] = a;
+      } else {
+        const [c, m, y, k] = rgbToCmyk(r, g, b);
+        if (activeCmykMode === "plate-c") {
+          dst[i] = 255 - c;
+          dst[i + 1] = 255;
+          dst[i + 2] = 255;
+        } else if (activeCmykMode === "plate-m") {
+          dst[i] = 255;
+          dst[i + 1] = 255 - m;
+          dst[i + 2] = 255;
+        } else if (activeCmykMode === "plate-y") {
+          dst[i] = 255;
+          dst[i + 1] = 255;
+          dst[i + 2] = 255 - y;
+        } else if (activeCmykMode === "plate-k") {
+          const kv = 255 - k;
+          dst[i] = kv;
+          dst[i + 1] = kv;
+          dst[i + 2] = kv;
+        } else {
+          const [pr, pg, pb] = cmykToProofRgb(c, m, y, k, simulateVinyl);
+          dst[i] = pr;
+          dst[i + 1] = pg;
+          dst[i + 2] = pb;
+        }
+        dst[i + 3] = a;
+      }
+    }
+
+    const hasTransparentBg = transparentCount > w * h * 0.02;
+    if (showCut && hasTransparentBg) {
+      const inner = dilateMask(opaque, w, h, 3);
+      const outer = dilateMask(opaque, w, h, 5);
+      for (let p = 0; p < outer.length; p++) {
+        if (!opaque[p]) {
+          const i = p * 4;
+          if (outer[p] && !inner[p]) {
+            dst[i] = 236;
+            dst[i + 1] = 0;
+            dst[i + 2] = 140;
+            dst[i + 3] = 255;
+          } else if (inner[p] && dst[i + 3] < 40) {
+            dst[i] = 255;
+            dst[i + 1] = 255;
+            dst[i + 2] = 255;
+            dst[i + 3] = 245;
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(outImg, 0, 0);
+
+    if (showCut && !hasTransparentBg) {
+      ctx.save();
+      ctx.strokeStyle = "#ec008c";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+      ctx.restore();
+    }
+  }
+
+  function loadImageIntoCmykCanvas(imgEl, label) {
+    if (!cmykCanvas) return;
+    const maxDim = 420;
+    const scale = Math.min(1, maxDim / Math.max(imgEl.naturalWidth || 420, imgEl.naturalHeight || 420));
+    const w = Math.max(60, Math.round((imgEl.naturalWidth || 420) * scale));
+    const h = Math.max(60, Math.round((imgEl.naturalHeight || 420) * scale));
+
+    const off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext("2d");
+    octx.drawImage(imgEl, 0, 0, w, h);
+
+    try {
+      cmykSourceData = octx.getImageData(0, 0, w, h);
+      cmykSourceW = w;
+      cmykSourceH = h;
+      sourceLabel = label;
+      renderCmykCanvas();
+      if (cmykCanvasStatus) {
+        cmykCanvasStatus.textContent = `Click anywhere on the artwork to sample exact C/M/Y/K plates \u2022 Active: ${label} (${w}\u00d7${h}px)`;
+      }
+    } catch {
+      drawProceduralFallbackSticker();
+    }
+  }
+
+  function drawProceduralFallbackSticker() {
+    if (!cmykCanvas) return;
+    const off = document.createElement("canvas");
+    off.width = 420;
+    off.height = 420;
+    const octx = off.getContext("2d");
+    octx.clearRect(0, 0, 420, 420);
+    octx.beginPath();
+    octx.arc(210, 210, 155, 0, Math.PI * 2);
+    const grad = octx.createLinearGradient(70, 70, 350, 350);
+    grad.addColorStop(0, "#1d4ed8");
+    grad.addColorStop(0.55, "#db1b88");
+    grad.addColorStop(1, "#eab308");
+    octx.fillStyle = grad;
+    octx.fill();
+    octx.fillStyle = "#ffffff";
+    octx.font = "800 38px Segoe UI, sans-serif";
+    octx.textAlign = "center";
+    octx.fillText("CMYK", 210, 204);
+    octx.font = "700 22px Segoe UI, sans-serif";
+    octx.fillText("STUDIO v2.7", 210, 240);
+    cmykSourceData = octx.getImageData(0, 0, 420, 420);
+    cmykSourceW = 420;
+    cmykSourceH = 420;
+    sourceLabel = "Built-in CMYK Vector Proof";
+    renderCmykCanvas();
+  }
+
+  function loadDefaultSample() {
+    const img = new Image();
+    img.onload = () => loadImageIntoCmykCanvas(img, "enhanced-artwork.webp");
+    img.onerror = drawProceduralFallbackSticker;
+    img.src = "./samples/enhanced-artwork.webp";
+  }
+
+  if (cmykColorInput) {
+    cmykColorInput.addEventListener("input", () => {
+      const rgb = parseHexColor(cmykColorInput.value);
+      if (rgb) updateCmykInspector(rgb[0], rgb[1], rgb[2], true);
+    });
+  }
+
+  if (cmykHexInput) {
+    cmykHexInput.addEventListener("input", () => {
+      const rgb = parseHexColor(cmykHexInput.value);
+      if (rgb) updateCmykInspector(rgb[0], rgb[1], rgb[2], true);
+    });
+  }
+
+  cmykPresets.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rgb = parseHexColor(btn.dataset.cmykPreset);
+      if (rgb) updateCmykInspector(rgb[0], rgb[1], rgb[2], true);
+    });
+  });
+
+  cmykModeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeCmykMode = btn.dataset.cmykMode || "cmyk";
+      cmykModeBtns.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-pressed", String(active));
+      });
+      renderCmykCanvas();
+    });
+  });
+
+  if (cmykCutToggle) cmykCutToggle.addEventListener("change", renderCmykCanvas);
+  if (cmykVinylToggle) {
+    cmykVinylToggle.addEventListener("change", () => {
+      renderCmykCanvas();
+      const rgb = parseHexColor(cmykHexInput ? cmykHexInput.value : "#DB1B88");
+      if (rgb) updateCmykInspector(rgb[0], rgb[1], rgb[2], false);
+    });
+  }
+
+  if (cmykFileUpload) {
+    cmykFileUpload.addEventListener("change", () => {
+      const file = cmykFileUpload.files && cmykFileUpload.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => loadImageIntoCmykCanvas(img, file.name);
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  if (cmykResetBtn) cmykResetBtn.addEventListener("click", loadDefaultSample);
+
+  if (cmykCanvas) {
+    cmykCanvas.addEventListener("click", (e) => {
+      if (!cmykSourceData) return;
+      const rect = cmykCanvas.getBoundingClientRect();
+      const x = Math.max(0, Math.min(cmykSourceW - 1, Math.floor(((e.clientX - rect.left) / rect.width) * cmykSourceW)));
+      const y = Math.max(0, Math.min(cmykSourceH - 1, Math.floor(((e.clientY - rect.top) / rect.height) * cmykSourceH)));
+      const idx = (y * cmykSourceW + x) * 4;
+      const a = cmykSourceData.data[idx + 3];
+      if (a < 20) return;
+      const r = cmykSourceData.data[idx];
+      const g = cmykSourceData.data[idx + 1];
+      const b = cmykSourceData.data[idx + 2];
+      updateCmykInspector(r, g, b, true);
+      if (cmykCanvasStatus) {
+        const [c, m, yv, k] = rgbToCmyk(r, g, b);
+        const pct = (v) => ((v * 100) / 255).toFixed(0);
+        cmykCanvasStatus.textContent = `Sampled (${x}, ${y}) ${toHex(r, g, b)} \u2192 C${pct(c)}% M${pct(m)}% Y${pct(yv)}% K${pct(k)}% \u2022 ${sourceLabel}`;
+      }
+    });
+  }
+
+  updateCmykInspector(219, 27, 136, true);
+  if (cmykCanvas) loadDefaultSample();
+
   // Copy Quickstart Command
   const copyBtn = document.getElementById("copy-cmd");
   const cmdEl = document.getElementById("quickstart-cmd");

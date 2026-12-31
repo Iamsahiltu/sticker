@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sticker Studio Pro v2.6 — Die-Cut Sticker &amp; Plotter App</title>
+  <title>Sticker Studio Pro v2.7 — Die-Cut Sticker &amp; CMYK Studio</title>
   <meta name="description" content="Design print-and-cut sticker sheets, custom shapes, QR badges, and plotter PDF, SVG &amp; DXF files in pure Java. Explore live output samples and download free ✓" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Sticker Studio Pro v2.6 — Die-Cut Sticker &amp; Plotter Studio" />
@@ -20,7 +20,7 @@
     "name": "Sticker Studio Pro",
     "applicationCategory": "DesignApplication",
     "operatingSystem": "Windows",
-    "softwareVersion": "2.6.0",
+    "softwareVersion": "2.7.0",
     "url": "https://github.com/Iamsahiltu/sticker",
     "downloadUrl": "https://github.com/Iamsahiltu/sticker/releases/latest",
     "description": "Die-cut contour generator, custom shape and logo badge studio, QR/barcode maker, and print-and-cut PDF/SVG/DXF sheet exporter."
@@ -36,13 +36,14 @@
       <a class="brand" href="#top" aria-label="Sticker Studio Pro Home">
         <img src="./app_icon.png" alt="" width="30" height="30" />
         <span class="brand-name">Sticker Studio Pro</span>
-        <span class="ver-pill">v2.6.0</span>
+        <span class="ver-pill">v2.7.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#studio-bento">Capabilities</a>
         <a href="#samples">Samples</a>
         <a href="#calculator">Estimator</a>
+        <a href="#cmyk-demo">CMYK Lab</a>
         <a href="#releases">Updates</a>
         <a href="#faq">FAQ</a>
       </nav>
@@ -79,10 +80,10 @@
 
         <div class="hero-ctas">
           <a class="btn btn-solid btn-lg" href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">
-            Download v2.6.0 (.exe / .jar)
+            Download v2.7.0 (.exe / .jar)
           </a>
-          <a class="btn btn-outline btn-lg" href="#samples">
-            View 7 Real Outputs
+          <a class="btn btn-outline btn-lg" href="#cmyk-demo">
+            Live RGB &rarr; CMYK Demo
           </a>
           <a class="btn btn-ghost btn-lg" href="./samples/sticker_cutlines.svg" download="sticker_cutlines.svg">
             Grab Sample .SVG
@@ -96,7 +97,7 @@
           </div>
           <div class="spec-cell">
             <span class="spec-k">PLOTTER EXPORT</span>
-            <strong>PDF · SVG · DXF</strong>
+            <strong>CMYK PDF · SVG · DXF</strong>
           </div>
           <div class="spec-cell">
             <span class="spec-k">BORDER SAFETY</span>
@@ -135,7 +136,7 @@
             class="mat-sheet-trigger"
             data-lightbox
             data-full="./samples/diecut-mixed-sheet.webp?v=2.3"
-            data-title="Mixed Die-Cut Sticker Sheet (v2.6 Engine)"
+            data-title="Mixed Die-Cut Sticker Sheet (v2.7 Engine)"
             data-spec="12&times;18 in &middot; 300 DPI &middot; Plotter Registration Marks"
             data-desc="Actual mixed output rendered by Sticker Studio Pro: outer magenta die-cut contours on character art, rotated Code 39 barcode, and a Custom Logo Circle Badge."
             aria-label="Inspect full-resolution mixed die-cut sticker sheet"
@@ -171,7 +172,7 @@
       <div class="bento-grid">
         <article class="bento-card span-3 tone-magenta">
           <div class="bento-top">
-            <span class="bento-tag">NEW IN v2.6.0</span>
+            <span class="bento-tag">RE-EDITABLE STUDIO</span>
             <h3>Re-Editable Shapes &amp; Text Stickers</h3>
           </div>
           <p class="bento-summary">Double-click or right-click any added text or custom shape sticker on the canvas or sidebar list to edit anytime—never flattened permanently.</p>
@@ -217,15 +218,15 @@
           </details>
         </article>
 
-        <article class="bento-card span-2">
+        <article class="bento-card span-2 tone-magenta">
           <div class="bento-top">
-            <span class="bento-tag">SECURITY &amp; EXPORTS</span>
-            <h3>Vector Exports &amp; Live Updater</h3>
+            <span class="bento-tag">NEW IN v2.7.0</span>
+            <h3>DeviceCMYK PDF &amp; Vector Exports</h3>
           </div>
-          <p class="bento-summary">Export Print &amp; Cut PDF, Dual-Layer KissCut/DieCut SVG, AutoCAD DXF, PNG/ZIP, encrypted <code>.ssp</code> files, and job tickets.</p>
+          <p class="bento-summary">Export print-shop PDFs with true RGB &rarr; <code>DeviceCMYK</code> color matching and vector <code>/Separation /CutContour</code> spot magenta cutlines.</p>
           <details class="bento-details">
             <summary><span class="more-label">Read more</span></summary>
-            <p><code>AutoUpdater</code> checks GitHub Releases automatically, summarizes release notes, verifies SHA-256 checksums, and hot-launches updates in place. Projects and machine-bound licenses use AES-256-GCM + PBKDF2 encryption.</p>
+            <p><code>StickerEngine</code> converts artwork to 32-bit <code>/DeviceCMYK</code> image streams (pure K black with zero CMY bleed), overlays vector spot <code>/CutContour</code> paths, and ships Dual-Layer SVG, DXF, AES-256-GCM <code>.ssp</code> projects, and one-click SHA-256 hot-reload updates.</p>
           </details>
         </article>
       </div>
@@ -261,7 +262,7 @@
             class="tile-canvas"
             data-lightbox
             data-full="./samples/diecut-mixed-sheet.webp?v=2.3"
-            data-title="Mixed Die-Cut Sticker Sheet (v2.6 Engine)"
+            data-title="Mixed Die-Cut Sticker Sheet (v2.7 Engine)"
             data-spec="12&times;18 in &middot; Multi-design &middot; Registration Marks"
             data-desc="Mixed character stickers, rotated Code 39 barcode, and Custom Logo Circle Badge packed with accurate outer magenta cut contours."
           >
@@ -470,6 +471,133 @@
       </div>
     </section>
 
+    <!-- Live RGB -> CMYK + CutContour Pre-Press Demo -->
+    <section id="cmyk-demo" class="cmyk-section" aria-labelledby="cmyk-heading">
+      <div class="section-header">
+        <div>
+          <span class="section-label">Pre-Press Color Accuracy (v2.7 Engine)</span>
+          <h2 id="cmyk-heading">Live RGB &rarr; DeviceCMYK &amp; CutContour Lab</h2>
+        </div>
+        <span class="cut-badge">Spot Ink: /CutContour</span>
+      </div>
+
+      <div class="cmyk-panel">
+        <!-- Left Column: Interactive Swatch Separation & PDF Operators -->
+        <div class="cmyk-controls">
+          <div class="cmyk-swatch-pair" aria-label="Input sRGB vs DeviceCMYK Proof comparison">
+            <div class="swatch-box">
+              <div class="swatch-chip" id="cmyk-rgb-chip"></div>
+              <div class="swatch-meta">
+                <span>Input sRGB</span>
+                <strong id="cmyk-rgb-readout">rgb(219, 27, 136)</strong>
+              </div>
+            </div>
+            <div class="swatch-arrow" aria-hidden="true">&rarr;</div>
+            <div class="swatch-box">
+              <div class="swatch-chip" id="cmyk-proof-chip"></div>
+              <div class="swatch-meta">
+                <span>DeviceCMYK Proof</span>
+                <strong id="cmyk-tac-readout">TAC 140.0%</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="cmyk-picker-row">
+            <div class="field">
+              <label for="cmyk-color-input">Pick Color</label>
+              <div class="color-combo">
+                <input id="cmyk-color-input" type="color" value="#db1b88" aria-label="Select RGB color" />
+                <input id="cmyk-hex-input" type="text" value="#DB1B88" maxlength="7" spellcheck="false" aria-label="Enter HEX color code" />
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-lbl">Test Presets</span>
+              <div class="preset-dots" role="group" aria-label="Quick CMYK test color presets">
+                <button type="button" class="preset-dot is-active" data-cmyk-preset="#DB1B88" style="--dot:#db1b88" title="CutContour Magenta (#DB1B88)" aria-label="CutContour Magenta"></button>
+                <button type="button" class="preset-dot" data-cmyk-preset="#1D4ED8" style="--dot:#1d4ed8" title="Cobalt Blue (#1D4ED8)" aria-label="Cobalt Blue"></button>
+                <button type="button" class="preset-dot" data-cmyk-preset="#E11D48" style="--dot:#e11d48" title="Crimson Red (#E11D48)" aria-label="Crimson Red"></button>
+                <button type="button" class="preset-dot" data-cmyk-preset="#39FF14" style="--dot:#39ff14" title="Out-of-Gamut Neon Lime (#39FF14)" aria-label="Neon Lime"></button>
+                <button type="button" class="preset-dot" data-cmyk-preset="#000000" style="--dot:#000000" title="Pure Black / K-Only Barcode (#000000)" aria-label="Pure Black"></button>
+                <button type="button" class="preset-dot" data-cmyk-preset="#FFFFFF" style="--dot:#ffffff" title="Unprinted Vinyl White (#FFFFFF)" aria-label="Pure White"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="cmyk-bars" aria-label="Live Cyan Magenta Yellow Key Black ink channels">
+            <div class="ink-row">
+              <div class="ink-label"><span><strong>C</strong> Cyan</span><span id="cmyk-val-c">0.0% (0/255)</span></div>
+              <div class="ink-track"><div class="ink-fill ink-c" id="cmyk-bar-c"></div></div>
+            </div>
+            <div class="ink-row">
+              <div class="ink-label"><span><strong>M</strong> Magenta</span><span id="cmyk-val-m">87.8% (224/255)</span></div>
+              <div class="ink-track"><div class="ink-fill ink-m" id="cmyk-bar-m"></div></div>
+            </div>
+            <div class="ink-row">
+              <div class="ink-label"><span><strong>Y</strong> Yellow</span><span id="cmyk-val-y">38.0% (97/255)</span></div>
+              <div class="ink-track"><div class="ink-fill ink-y" id="cmyk-bar-y"></div></div>
+            </div>
+            <div class="ink-row">
+              <div class="ink-label"><span><strong>K</strong> Key Black</span><span id="cmyk-val-k">14.1% (36/255)</span></div>
+              <div class="ink-track"><div class="ink-fill ink-k" id="cmyk-bar-k"></div></div>
+            </div>
+          </div>
+
+          <p class="gamut-note" id="cmyk-gamut-note" aria-live="polite">
+            Exact ratio preserved by <code>StickerEngine.rgbToCmyk</code>. Click any pixel on the artwork preview right &rarr; to sample real ink plates.
+          </p>
+
+          <div class="pdf-op-box">
+            <div class="pdf-op-head">
+              <span>Generated PDF Stream (<code>SheetExporter.java</code>)</span>
+              <span>32-bit 4-Channel CMYK</span>
+            </div>
+            <pre id="cmyk-pdf-ops">/ColorSpace /DeviceCMYK
+/CSCut [/Separation /CutContour /DeviceCMYK ...]
+0.000 0.878 0.380 0.141 k  % Active fill separation
+/CSCut CS 1 SCN            % Vector CutContour magenta (0 1 0 0 K)</pre>
+          </div>
+        </div>
+
+        <!-- Right Column: Real-Time Canvas Plate & Artwork Separation -->
+        <div class="cmyk-stage-card">
+          <div class="cmyk-stage-toolbar">
+            <div class="chip-row" role="group" aria-label="Canvas plate view mode">
+              <button type="button" class="filter-chip is-active" data-cmyk-mode="cmyk" aria-pressed="true">CMYK Match</button>
+              <button type="button" class="filter-chip" data-cmyk-mode="rgb" aria-pressed="false">Input RGB</button>
+              <button type="button" class="filter-chip" data-cmyk-mode="plate-c" aria-pressed="false">C</button>
+              <button type="button" class="filter-chip" data-cmyk-mode="plate-m" aria-pressed="false">M</button>
+              <button type="button" class="filter-chip" data-cmyk-mode="plate-y" aria-pressed="false">Y</button>
+              <button type="button" class="filter-chip" data-cmyk-mode="plate-k" aria-pressed="false">K Plate</button>
+            </div>
+
+            <div class="cmyk-stage-actions">
+              <label class="toggle-pill" for="cmyk-cut-toggle">
+                <input id="cmyk-cut-toggle" type="checkbox" checked />
+                <span>CutContour</span>
+              </label>
+              <label class="toggle-pill" for="cmyk-vinyl-toggle">
+                <input id="cmyk-vinyl-toggle" type="checkbox" />
+                <span>Vinyl Gamut</span>
+              </label>
+              <label class="btn btn-outline btn-sm upload-btn" for="cmyk-file-upload">
+                Upload Art
+                <input id="cmyk-file-upload" class="sr-only" type="file" accept="image/*" />
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm" id="cmyk-reset-sample">Sample</button>
+            </div>
+          </div>
+
+          <div class="cmyk-canvas-wrap">
+            <canvas id="cmyk-canvas" width="420" height="420" aria-label="Interactive RGB to CMYK pixel separation canvas"></canvas>
+          </div>
+
+          <div class="cmyk-stage-foot">
+            <span id="cmyk-canvas-status">Click anywhere on the artwork to sample exact C/M/Y/K plates &bull; Default sample: enhanced-artwork.webp</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Releases & FAQ Split -->
     <section id="releases" class="split-info" aria-labelledby="releases-heading">
       <div class="info-col">
@@ -482,6 +610,13 @@
         </div>
         <div class="release-stack">
           <div class="rel-row is-latest">
+            <span class="rel-tag">v2.7.0</span>
+            <div>
+              <strong>DeviceCMYK PDF &amp; CutContour Spot Export</strong>
+              <p>Added 32-bit RGB &rarr; DeviceCMYK PDF separation preserving exact color ratios, vector /Separation /CutContour magenta cutlines, and PDF RGB/CMYK toggle.</p>
+            </div>
+          </div>
+          <div class="rel-row">
             <span class="rel-tag">v2.6.0</span>
             <div>
               <strong>Re-Editable Text &amp; Custom Shape Stickers</strong>
@@ -558,7 +693,7 @@ cd sticker
 
   <footer>
     <div class="footer-inner">
-      <span>Sticker Studio Pro v2.6.0 &middot; Pure Java Desktop Application</span>
+      <span>Sticker Studio Pro v2.7.0 &middot; Pure Java Desktop Application</span>
       <div class="footer-links">
         <a href="https://github.com/Iamsahiltu/sticker" target="_blank" rel="noopener">GitHub Repo</a>
         <a href="https://github.com/Iamsahiltu/sticker/releases/latest" target="_blank" rel="noopener">Downloads</a>
@@ -589,6 +724,6 @@ cd sticker
     </div>
   </dialog>
 
-  <script src="./app.js?v=3.0" defer></script>
+  <script src="./app.js?v=3.1" defer></script>
 </body>
 </html>
