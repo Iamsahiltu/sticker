@@ -382,12 +382,12 @@ public class StickerStudioApp extends JFrame {
 
         StudioButton btnShape = new StudioButton("Shapes", IconKind.FILL, ButtonVariant.SECONDARY);
         btnShape.setMargin(new Insets(0, 8, 0, 8));
-        btnShape.setToolTipText("Crop photo into Circle, Heart, Star, Hexagon, or Rounded Square");
+        btnShape.setToolTipText("Custom Shape Studio: 13 shapes, solid/border-only, drag & zoom, Undo");
         btnShape.addActionListener(e -> openShapeCropDialog());
 
         StudioButton btnCost = new StudioButton("More", IconKind.SLIDERS, ButtonVariant.GHOST);
         btnCost.setMargin(new Insets(0, 8, 0, 8));
-        btnCost.setToolTipText("More tools: Barcode, Curved Text, Batch Labels, Project (.ssp), Job Ticket & Cost");
+        btnCost.setToolTipText("More tools: QR Code, URL/Pinterest, Paste (Ctrl+V), Barcode, Logo Badge, Preflight & Updates");
         btnCost.addActionListener(e -> showMoreToolsMenu(btnCost));
 
         right.add(btnUndo);
@@ -2645,6 +2645,7 @@ public class StickerStudioApp extends JFrame {
         StudioCard card = new StudioCard(5);
         String[][] rows = {
                 { "Ctrl + O", "Open Images (Dark Studio Picker)" },
+                { "Ctrl + V", "Paste Image or URL / Pinterest Link" },
                 { "Ctrl + S", "Quick Save Snapshot (asks file name)" },
                 { "Ctrl + Shift + S", "Save As / Choose Format (PDF, SVG, DXF…)" },
                 { "Ctrl + Shift + A", "Toggle Auto-Save & Recovery" },
