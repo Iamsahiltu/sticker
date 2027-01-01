@@ -1843,13 +1843,16 @@ html[data-theme="dark"] .kpi.is-profit {
   border-color: rgba(52, 211, 153, 0.34);
 }
 
-/* Live GitHub Releases Download Counter */
+/* Live GitHub Releases Download Counter + Per-Release Breakdown */
+.dl-counter-details {
+  margin-bottom: 18px;
+}
+
 .dl-counter-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 6px 14px;
-  margin-bottom: 18px;
   border-radius: 999px;
   background: var(--mint-soft);
   border: 1px solid rgba(13, 148, 102, 0.28);
@@ -1857,7 +1860,13 @@ html[data-theme="dark"] .kpi.is-profit {
   text-decoration: none;
   font-size: 12.5px;
   font-weight: 600;
+  list-style: none;
+  cursor: pointer;
   transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.dl-counter-pill::-webkit-details-marker {
+  display: none;
 }
 
 .dl-counter-pill:hover {
@@ -1872,12 +1881,72 @@ html[data-theme="dark"] .kpi.is-profit {
   color: var(--brand-mint);
 }
 
+.dl-more {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-left: 2px;
+}
+
 .dl-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--brand-mint);
   box-shadow: 0 0 0 3px var(--mint-soft);
+}
+
+.dl-breakdown-panel {
+  margin-top: 8px;
+  max-width: 520px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-card);
+  font-size: 12px;
+}
+
+.dl-breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dl-rel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 750;
+  color: var(--text-primary);
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dl-rel-head:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.dl-asset-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 10px;
+  color: var(--text-secondary);
+}
+
+.dl-asset-row span:last-child {
+  font-family: Consolas, "Cascadia Code", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.dl-breakdown-note {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.45;
 }
 
 html[data-theme="dark"] .dl-counter-pill {

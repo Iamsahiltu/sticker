@@ -896,17 +896,64 @@
     });
   }
 
-  // Live GitHub Releases Download Counter (cached 5 min in sessionStorage)
+  // Live GitHub Releases Download Counter + Per-Release Breakdown (cached 5 min in sessionStorage)
   const dlCountVal = document.getElementById("dl-count-val");
   const dlCounterLink = document.getElementById("dl-counter-link");
+  const dlBreakdownPanel = document.getElementById("dl-breakdown-panel");
+
+  function renderDownloadBreakdown(total, breakdown) {
+    if (dlCountVal) dlCountVal.textContent = total.toLocaleString();
+    if (dlCounterLink) {
+      dlCounterLink.title = `Total downloads across ${breakdown.length} GitHub release(s) — click to expand`;
+    }
+    if (!dlBreakdownPanel) return;
+    dlBreakdownPanel.innerHTML = "";
+    const list = document.createElement("div");
+    list.className = "dl-breakdown-list";
+    for (let i = 0; i < breakdown.length; i++) {
+      const rel = breakdown[i];
+      const head = document.createElement("div");
+      head.className = "dl-rel-head";
+      const tagSpan = document.createElement("span");
+      tagSpan.textContent = rel.tag;
+      const sumSpan = document.createElement("span");
+      sumSpan.textContent = `${rel.sum.toLocaleString()} dl`;
+      head.appendChild(tagSpan);
+      head.appendChild(sumSpan);
+      list.appendChild(head);
+      for (let j = 0; j < rel.assets.length; j++) {
+        const a = rel.assets[j];
+        const row = document.createElement("div");
+        row.className = "dl-asset-row";
+        const nm = document.createElement("span");
+        nm.textContent = a.name;
+        const cnt = document.createElement("span");
+        cnt.textContent = a.count.toLocaleString();
+        row.appendChild(nm);
+        row.appendChild(cnt);
+        list.appendChild(row);
+      }
+    }
+    if (!breakdown.length) {
+      const empty = document.createElement("p");
+      empty.className = "dl-breakdown-note";
+      empty.textContent = "No published release assets found yet.";
+      list.appendChild(empty);
+    }
+    dlBreakdownPanel.appendChild(list);
+    const note = document.createElement("p");
+    note.className = "dl-breakdown-note";
+    note.textContent = "Counts are anonymous from GitHub Releases API (GitHub does not share downloader names or emails).";
+    dlBreakdownPanel.appendChild(note);
+  }
+
   async function loadDownloadCount() {
     if (!dlCountVal || typeof fetch !== "function") return;
-    const cacheKey = "ssp_dl_count_v1";
+    const cacheKey = "ssp_dl_count_v2";
     try {
       const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
-      if (cached && typeof cached.total === "number" && Date.now() - cached.ts < 300000) {
-        dlCountVal.textContent = cached.total.toLocaleString();
-        if (dlCounterLink) dlCounterLink.title = `Total downloads across ${cached.releases} GitHub release(s)`;
+      if (cached && typeof cached.total === "number" && Array.isArray(cached.breakdown) && Date.now() - cached.ts < 300000) {
+        renderDownloadBreakdown(cached.total, cached.breakdown);
         return;
       }
     } catch {}
@@ -918,16 +965,23 @@
       const releases = await res.json();
       if (!Array.isArray(releases)) return;
       let total = 0;
+      const breakdown = [];
       for (let i = 0; i < releases.length; i++) {
-        const assets = releases[i] && Array.isArray(releases[i].assets) ? releases[i].assets : [];
+        const rel = releases[i];
+        const assets = rel && Array.isArray(rel.assets) ? rel.assets : [];
+        let relSum = 0;
+        const assetRows = [];
         for (let j = 0; j < assets.length; j++) {
-          total += Number(assets[j].download_count) || 0;
+          const c = Number(assets[j].download_count) || 0;
+          relSum += c;
+          assetRows.push({ name: String(assets[j].name || "asset"), count: c });
         }
+        total += relSum;
+        breakdown.push({ tag: String(rel && rel.tag_name ? rel.tag_name : "release"), sum: relSum, assets: assetRows });
       }
-      dlCountVal.textContent = total.toLocaleString();
-      if (dlCounterLink) dlCounterLink.title = `Total downloads across ${releases.length} GitHub release(s)`;
+      renderDownloadBreakdown(total, breakdown);
       try {
-        sessionStorage.setItem(cacheKey, JSON.stringify({ total, releases: releases.length, ts: Date.now() }));
+        sessionStorage.setItem(cacheKey, JSON.stringify({ total, breakdown, ts: Date.now() }));
       } catch {}
     } catch {}
   }
