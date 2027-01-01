@@ -895,4 +895,41 @@
       }
     });
   }
+
+  // Live GitHub Releases Download Counter (cached 5 min in sessionStorage)
+  const dlCountVal = document.getElementById("dl-count-val");
+  const dlCounterLink = document.getElementById("dl-counter-link");
+  async function loadDownloadCount() {
+    if (!dlCountVal || typeof fetch !== "function") return;
+    const cacheKey = "ssp_dl_count_v1";
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+      if (cached && typeof cached.total === "number" && Date.now() - cached.ts < 300000) {
+        dlCountVal.textContent = cached.total.toLocaleString();
+        if (dlCounterLink) dlCounterLink.title = `Total downloads across ${cached.releases} GitHub release(s)`;
+        return;
+      }
+    } catch {}
+    try {
+      const res = await fetch("https://api.github.com/repos/Iamsahiltu/sticker/releases?per_page=100", {
+        headers: { Accept: "application/vnd.github+json" }
+      });
+      if (!res.ok) return;
+      const releases = await res.json();
+      if (!Array.isArray(releases)) return;
+      let total = 0;
+      for (let i = 0; i < releases.length; i++) {
+        const assets = releases[i] && Array.isArray(releases[i].assets) ? releases[i].assets : [];
+        for (let j = 0; j < assets.length; j++) {
+          total += Number(assets[j].download_count) || 0;
+        }
+      }
+      dlCountVal.textContent = total.toLocaleString();
+      if (dlCounterLink) dlCounterLink.title = `Total downloads across ${releases.length} GitHub release(s)`;
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify({ total, releases: releases.length, ts: Date.now() }));
+      } catch {}
+    } catch {}
+  }
+  loadDownloadCount();
 })();

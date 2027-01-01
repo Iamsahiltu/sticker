@@ -1842,3 +1842,45 @@ html[data-theme="dark"] .kpi.is-profit {
   background: rgba(52, 211, 153, 0.11);
   border-color: rgba(52, 211, 153, 0.34);
 }
+
+/* Live GitHub Releases Download Counter */
+.dl-counter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  margin-bottom: 18px;
+  border-radius: 999px;
+  background: var(--mint-soft);
+  border: 1px solid rgba(13, 148, 102, 0.28);
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.dl-counter-pill:hover {
+  transform: translateY(-1px);
+  border-color: var(--brand-mint);
+}
+
+.dl-counter-pill strong {
+  font-family: Consolas, "Cascadia Code", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: var(--brand-mint);
+}
+
+.dl-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-mint);
+  box-shadow: 0 0 0 3px var(--mint-soft);
+}
+
+html[data-theme="dark"] .dl-counter-pill {
+  background: rgba(52, 211, 153, 0.11);
+  border-color: rgba(52, 211, 153, 0.32);
+}
