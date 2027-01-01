@@ -5,25 +5,97 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sticker Studio Pro v2.8 — Die-Cut Sticker &amp; CMYK Studio</title>
   <meta name="description" content="Design print-and-cut sticker sheets, custom shapes, QR badges, and plotter PDF, SVG &amp; DXF files in pure Java. Explore live output samples and download free ✓" />
+  <meta name="keywords" content="die-cut sticker maker, sticker sheet generator, cutcontour pdf, devicecmyk sticker export, svg dxf cutlines, background remover sticker, qr code sticker maker, code 39 barcode sticker, free sticker studio software" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <link rel="canonical" href="https://sticker-studio-pro.vercel.app/" />
   <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Sticker Studio Pro" />
+  <meta property="og:url" content="https://sticker-studio-pro.vercel.app/" />
   <meta property="og:title" content="Sticker Studio Pro v2.8 — Die-Cut Sticker &amp; CMYK Studio" />
-  <meta property="og:description" content="Print-shop studio for die-cut sticker contours, re-editable shapes &amp; typography, QR image links, and vector PDF/SVG/DXF output." />
-  <meta property="og:image" content="./samples/diecut-mixed-sheet.webp?v=2.3" />
+  <meta property="og:description" content="Print-shop studio for die-cut sticker contours, re-editable shapes, QR/barcode/badge stickers, chroma-safe background removal, and DeviceCMYK PDF/SVG/DXF output." />
+  <meta property="og:image" content="https://sticker-studio-pro.vercel.app/samples/diecut-mixed-sheet.webp?v=2.3" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Sticker Studio Pro v2.8 — Die-Cut Sticker &amp; CMYK Studio" />
+  <meta name="twitter:description" content="Free pure-Java desktop app for die-cut sticker sheets, DeviceCMYK + CutContour PDF export, background removal, QR photo links, and vector SVG/DXF cutlines." />
+  <meta name="twitter:image" content="https://sticker-studio-pro.vercel.app/samples/diecut-mixed-sheet.webp?v=2.3" />
   <meta name="theme-color" content="#f7f6f2" />
   <link rel="icon" type="image/png" href="./app_icon.png" />
   <link rel="stylesheet" href="./styles.css?v=3.5" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "Sticker Studio Pro",
-    "applicationCategory": "DesignApplication",
-    "operatingSystem": "Windows",
-    "softwareVersion": "2.8.0",
-    "url": "https://github.com/Iamsahiltu/sticker",
-    "downloadUrl": "https://github.com/Iamsahiltu/sticker/releases/latest",
-    "description": "Die-cut contour generator, custom shape and logo badge studio, QR/barcode maker, and print-and-cut PDF/SVG/DXF sheet exporter."
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Sticker Studio Pro",
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "Windows",
+        "softwareVersion": "2.8.0",
+        "url": "https://sticker-studio-pro.vercel.app/",
+        "downloadUrl": "https://github.com/Iamsahiltu/sticker/releases/latest",
+        "codeRepository": "https://github.com/Iamsahiltu/sticker",
+        "screenshot": "https://sticker-studio-pro.vercel.app/samples/diecut-mixed-sheet.webp?v=2.3",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "Die-cut contour generation with safe margin gap",
+          "RGB to DeviceCMYK PDF export with /Separation /CutContour spot ink",
+          "Chroma-safe border flood-fill background remover",
+          "Re-editable QR code, Code 39 barcode, circle badge, text, shape, and pill label stickers",
+          "Dual-layer KissCut/DieCut SVG and AutoCAD DXF export",
+          "Encrypted .ssp v2 editable project files"
+        ],
+        "description": "Free pure-Java die-cut contour generator, custom shape and logo badge studio, QR/barcode maker, and print-and-cut DeviceCMYK PDF/SVG/DXF sheet exporter."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Do I need Java installed to run the Windows app?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Download StickerStudioPro-Windows-x64.zip from GitHub Releases for a standalone Windows executable. If running from source, JDK 21+ works cleanly."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which plotters and design tools support the exports?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Exported PDF, SVG (including dual-layer KissCut and DieCut SVG), and AutoCAD DXF files open cleanly in Cricut, Silhouette Studio, Illustrator, CorelDRAW, and commercial vinyl plotters."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does QR Image Link open a photo when scanned?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Pick an image inside the QR dialog and click Host on Wi-Fi or Upload Online while printing your center logo and caption on the sticker."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I edit text or shape stickers after placing them?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Double-click, right-click, or click the Edit icon on any added text, shape, QR, barcode, logo badge, or pill label sticker to reopen its studio with all previous settings intact."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does v2.7.0+ convert RGB artwork to DeviceCMYK PDF?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "StickerEngine.rgbToCmyk preserves exact RGB chromatic ratios while isolating pure black onto K-only ink (0/0/0/100%) and pure white to zero ink, then writes 32-bit /DeviceCMYK images with vector /Separation /CutContour spot magenta strokes."
+            }
+          }
+        ]
+      }
+    ]
   }
   </script>
 </head>

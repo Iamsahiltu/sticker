@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sticker-studio-pro.vercel.app/sitemap.xml
