@@ -1,6 +1,7 @@
 # Sticker Studio Pro v2.8.0 (Java Edition)
 
 [![Release](https://img.shields.io/github/v/release/Iamsahiltu/sticker?label=Download&color=2680EB)](https://github.com/Iamsahiltu/sticker/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Iamsahiltu/sticker/total?label=Total%20Downloads&color=0D9466)](https://github.com/Iamsahiltu/sticker/releases)
 [![Build](https://github.com/Iamsahiltu/sticker/actions/workflows/release.yml/badge.svg)](https://github.com/Iamsahiltu/sticker/actions/workflows/release.yml)
 
 Professional die-cut contour & print-and-cut plotter sheet generator built in pure Java (zero external dependencies).
