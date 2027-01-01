@@ -158,13 +158,31 @@ public class JavaTest {
         assert LicenseManager.verifyKeyForMachine(uk, mid) == null : "Machine-bound key must verify on matching ID";
 
         // 9. Test AutoUpdater version compare & summary extraction
-        assert "2.7.0".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.7.0, got " + AutoUpdater.CURRENT_VERSION;
-        assert !AutoUpdater.isNewerVersion("2.7.0", "2.7.0") : "Same version must not trigger update";
-        assert !AutoUpdater.isNewerVersion("2.7.0", "v2.6.0") : "Older version must not trigger update";
-        assert AutoUpdater.isNewerVersion("2.7.0", "2.7.1") : "Patch bump must trigger update";
-        assert AutoUpdater.isNewerVersion("2.7.0", "v2.8.0") : "Minor bump must trigger update";
+        assert "2.8.0".equals(AutoUpdater.CURRENT_VERSION) : "Expected CURRENT_VERSION 2.8.0, got " + AutoUpdater.CURRENT_VERSION;
+        assert !AutoUpdater.isNewerVersion("2.8.0", "2.8.0") : "Same version must not trigger update";
+        assert !AutoUpdater.isNewerVersion("2.8.0", "v2.7.0") : "Older version must not trigger update";
+        assert AutoUpdater.isNewerVersion("2.8.0", "2.8.1") : "Patch bump must trigger update";
+        assert AutoUpdater.isNewerVersion("2.8.0", "v2.9.0") : "Minor bump must trigger update";
         String summary = AutoUpdater.summarizeBody("Release 2.5", "## What's New\n- Added **spot colors** for plotters");
         assert summary.contains("What's New") || summary.contains("spot colors") : "Unexpected summary: " + summary;
+
+        // 9b. Test StickerEngine.removeBackground chroma-weighted skin-highlight protection
+        BufferedImage portrait = new BufferedImage(80, 80, BufferedImage.TYPE_INT_ARGB);
+        for (int py = 0; py < 80; py++) {
+            for (int px = 0; px < 80; px++) {
+                if (py >= 52 && px >= 20 && px <= 60) {
+                    portrait.setRGB(px, py, new Color(28, 36, 56, 255).getRGB()); // dark suit touching bottom
+                } else if (py >= 18 && py <= 51 && px >= 24 && px <= 56) {
+                    portrait.setRGB(px, py, new Color(242, 224, 212, 255).getRGB()); // bright warm skin highlight
+                } else {
+                    portrait.setRGB(px, py, new Color(248, 248, 250, 255).getRGB()); // white studio backdrop
+                }
+            }
+        }
+        BufferedImage cutPortrait = engine.removeBackground(portrait, 22);
+        assert ((cutPortrait.getRGB(0, 0) >>> 24) & 0xFF) == 0 : "Studio backdrop must be cleared";
+        assert ((cutPortrait.getRGB(26, 30) >>> 24) & 0xFF) == 255 : "Warm skin highlight must stay opaque";
+        assert ((cutPortrait.getRGB(40, 79) >>> 24) & 0xFF) == 255 : "Suit at bottom border must stay opaque";
 
         // 10. Test WebImageImporter Pinterest HTML extraction
         assert WebImageImporter.isPinterestUrl("https://www.pinterest.com/pin/123456789/");
@@ -174,7 +192,95 @@ public class JavaTest {
         String pinImg = WebImageImporter.extractPinterestImageUrl(pinHtml);
         assert "https://i.pinimg.com/736x/aa/bb/cc.jpg".equals(pinImg) : "Unexpected Pinterest image: " + pinImg;
 
-        // 10. Test Swing Desktop App smoke test
+        // 11. Test editable generated specs (QR, Barcode, Badge, BatchLabel, Text, Shape) + SSP v2 round-trip
+        StickerStudioApp.PhotoItem plainItem = new StickerStudioApp.PhotoItem();
+        assert !StickerStudioApp.isEditableItem(plainItem) : "Plain image must not report editable";
+
+        BufferedImage tinyLogo = new BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB);
+        StickerStudioApp.PhotoItem qrItem = new StickerStudioApp.PhotoItem();
+        qrItem.name = "qr_sticker.png";
+        qrItem.img = QrGenerator.renderQrSticker("https://example.com", "SCAN", Color.BLACK, Color.WHITE, 180, tinyLogo);
+        qrItem.originalImg = qrItem.img;
+        StickerStudioApp.QrSpec qs = new StickerStudioApp.QrSpec();
+        qs.qrType = "Website URL"; qs.value = "https://example.com"; qs.caption = "SCAN";
+        qs.fgColor = Color.BLACK; qs.bgColor = Color.WHITE; qs.centerLogo = tinyLogo; qs.logoLabel = "Image: logo.png";
+        qrItem.qrSpec = qs;
+
+        StickerStudioApp.PhotoItem barItem = new StickerStudioApp.PhotoItem();
+        barItem.name = "barcode_SSP.png";
+        barItem.img = StudioExtras.renderBarcodeSticker("SSP-99", "ASSET TAG", 110);
+        barItem.originalImg = barItem.img;
+        StickerStudioApp.BarcodeSpec bs = new StickerStudioApp.BarcodeSpec();
+        bs.code = "SSP-99"; bs.caption = "ASSET TAG"; bs.barHeight = 110;
+        barItem.barcodeSpec = bs;
+
+        StickerStudioApp.PhotoItem badgeItem = new StickerStudioApp.PhotoItem();
+        badgeItem.name = "custom_logo_badge.png";
+        badgeItem.img = StudioExtras.renderCurvedText("TOP ARC", "BOT ARC", "Segoe UI", 240, Color.WHITE, Color.BLUE, Color.WHITE, 8, tinyLogo, 0.9);
+        badgeItem.originalImg = badgeItem.img;
+        StickerStudioApp.BadgeSpec bgs = new StickerStudioApp.BadgeSpec();
+        bgs.topText = "TOP ARC"; bgs.bottomText = "BOT ARC"; bgs.fontFamily = "Segoe UI";
+        bgs.textColor = Color.WHITE; bgs.badgeColor = Color.BLUE; bgs.borderColor = Color.WHITE;
+        bgs.logoImg = tinyLogo; bgs.logoName = "logo.png"; bgs.logoScalePct = 90;
+        badgeItem.badgeSpec = bgs;
+
+        StickerStudioApp.PhotoItem pillItem = new StickerStudioApp.PhotoItem();
+        pillItem.name = "Alice.png";
+        pillItem.img = StudioExtras.renderLabelSticker("Alice", "Segoe UI", Color.WHITE, Color.BLACK, 48);
+        pillItem.originalImg = pillItem.img;
+        StickerStudioApp.BatchLabelSpec pls = new StickerStudioApp.BatchLabelSpec();
+        pls.text = "Alice"; pls.fontFamily = "Segoe UI"; pls.bgColor = Color.WHITE; pls.fgColor = Color.BLACK; pls.fontSize = 48;
+        pillItem.batchLabelSpec = pls;
+
+        StickerStudioApp.PhotoItem shapeItem = new StickerStudioApp.PhotoItem();
+        shapeItem.name = "shape_star.png";
+        shapeItem.img = new BufferedImage(120, 120, BufferedImage.TYPE_INT_ARGB);
+        shapeItem.originalImg = shapeItem.img;
+        StickerStudioApp.ShapeSpec shs = new StickerStudioApp.ShapeSpec();
+        shs.shapeKind = "Star"; shs.fillModeIdx = 0; shs.borderPx = 8; shs.zoomPct = 100;
+        shs.wPct = 100; shs.hPct = 100; shs.cornerPct = 12; shs.sides = 5; shs.rotDeg = 0;
+        shs.fillColor = Color.MAGENTA; shs.borderColor = Color.WHITE;
+        shs.text = "SALE\n50%"; shs.textFont = "Segoe UI";
+        shs.textColor = Color.WHITE; shs.textOutlineColor = Color.BLACK;
+        shs.textSize = 48; shs.textOutlinePx = 4; shs.textOffsetYPct = -5;
+        shapeItem.shapeSpec = shs;
+
+        assert StickerStudioApp.isEditableItem(qrItem) && "Edit QR Sticker…".equals(StickerStudioApp.editLabelFor(qrItem));
+        assert StickerStudioApp.isEditableItem(barItem) && "Edit Barcode…".equals(StickerStudioApp.editLabelFor(barItem));
+        assert StickerStudioApp.isEditableItem(badgeItem) && "Edit Logo Badge…".equals(StickerStudioApp.editLabelFor(badgeItem));
+        assert StickerStudioApp.isEditableItem(pillItem) && "Edit Pill Label…".equals(StickerStudioApp.editLabelFor(pillItem));
+        assert StickerStudioApp.isEditableItem(shapeItem) && "Edit Custom Shape…".equals(StickerStudioApp.editLabelFor(shapeItem));
+
+        StickerStudioApp.PhotoItem qrCopy = qrItem.copy();
+        qrCopy.qrSpec.value = "https://changed.example";
+        assert "https://example.com".equals(qrItem.qrSpec.value) : "PhotoItem.copy() must deep-copy QrSpec";
+        StickerStudioApp.PhotoItem shapeCopy = shapeItem.copy();
+        shapeCopy.shapeSpec.text = "OTHER";
+        assert "SALE\n50%".equals(shapeItem.shapeSpec.text) : "PhotoItem.copy() must deep-copy ShapeSpec text";
+
+        File sspFile = new File(tmp, "test_specs.ssp");
+        StudioExtras.saveEncryptedProject(sspFile, java.util.List.of(qrItem, barItem, badgeItem, pillItem, shapeItem), new Properties());
+        Map<String, Object> loadedProj = StudioExtras.loadEncryptedProject(sspFile);
+        @SuppressWarnings("unchecked")
+        List<StudioExtras.SavedPhoto> loadedList = (List<StudioExtras.SavedPhoto>) loadedProj.get("photos");
+        assert loadedList.size() == 5 : "Expected 5 loaded SSP items";
+        StickerStudioApp.PhotoItem rQr = new StickerStudioApp.PhotoItem();
+        StickerStudioApp.decodeItemSpecs(rQr, loadedList.get(0).specProps, engine.loadImage(loadedList.get(0).auxPngBytes));
+        assert rQr.qrSpec != null && "https://example.com".equals(rQr.qrSpec.value) && rQr.qrSpec.centerLogo != null;
+        StickerStudioApp.PhotoItem rBar = new StickerStudioApp.PhotoItem();
+        StickerStudioApp.decodeItemSpecs(rBar, loadedList.get(1).specProps, null);
+        assert rBar.barcodeSpec != null && "SSP-99".equals(rBar.barcodeSpec.code) && rBar.barcodeSpec.barHeight == 110;
+        StickerStudioApp.PhotoItem rBadge = new StickerStudioApp.PhotoItem();
+        StickerStudioApp.decodeItemSpecs(rBadge, loadedList.get(2).specProps, engine.loadImage(loadedList.get(2).auxPngBytes));
+        assert rBadge.badgeSpec != null && "TOP ARC".equals(rBadge.badgeSpec.topText) && "BOT ARC".equals(rBadge.badgeSpec.bottomText) && rBadge.badgeSpec.logoImg != null;
+        StickerStudioApp.PhotoItem rPill = new StickerStudioApp.PhotoItem();
+        StickerStudioApp.decodeItemSpecs(rPill, loadedList.get(3).specProps, null);
+        assert rPill.batchLabelSpec != null && "Alice".equals(rPill.batchLabelSpec.text) && rPill.batchLabelSpec.fontSize == 48;
+        StickerStudioApp.PhotoItem rShape = new StickerStudioApp.PhotoItem();
+        StickerStudioApp.decodeItemSpecs(rShape, loadedList.get(4).specProps, null);
+        assert rShape.shapeSpec != null && "SALE\n50%".equals(rShape.shapeSpec.text) && rShape.shapeSpec.textSize == 48 && rShape.shapeSpec.textOffsetYPct == -5;
+
+        // 12. Test Swing Desktop App smoke test
         SwingUtilities.invokeAndWait(() -> {
             StickerStudioApp app = new StickerStudioApp();
             app.addFiles(new File[]{new File("Untitled design/1.png")});
@@ -194,6 +300,7 @@ public class JavaTest {
         System.out.println("  [PASS] QrGenerator matrix encoding");
         System.out.println("  [PASS] LicenseManager (legacy + machine-bound keys)");
         System.out.println("  [PASS] AutoUpdater (v" + AutoUpdater.CURRENT_VERSION + " semver & summary)");
+        System.out.println("  [PASS] Re-editable QR/Barcode/Badge/Pill specs & SSP v2 round-trip");
         System.out.println("  [PASS] StickerStudioApp Swing smoke test");
         System.out.println(String.format(Locale.US,
                 "JAVA FULL SUITE PASSED! 12x18 pages=%d, totalPlaced=%d, hGap=%.2fmm, preflightCutlines=%d, presets=%d",

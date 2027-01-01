@@ -313,12 +313,14 @@ public final class StudioExtras {
         public int rotationDeg;
         public boolean flipH;
         public boolean flipV;
+        public Properties specProps;
+        public byte[] auxPngBytes;
     }
 
     public static void saveEncryptedProject(File outFile, List<StickerStudioApp.PhotoItem> photos, Properties settings) throws Exception {
         ByteArrayOutputStream raw = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(raw)) {
-            dos.writeUTF("SSP_PROJECT_V1");
+            dos.writeUTF("SSP_PROJECT_V2");
             // Settings
             ByteArrayOutputStream sb = new ByteArrayOutputStream();
             settings.store(sb, "SSP Settings");
@@ -341,6 +343,25 @@ public final class StudioExtras {
                 byte[] iBytes = ib.toByteArray();
                 dos.writeInt(iBytes.length);
                 dos.write(iBytes);
+
+                Properties spProps = StickerStudioApp.encodeItemSpecs(it);
+                dos.writeBoolean(spProps != null);
+                if (spProps != null) {
+                    ByteArrayOutputStream psb = new ByteArrayOutputStream();
+                    spProps.store(psb, "Spec");
+                    byte[] pBytes = psb.toByteArray();
+                    dos.writeInt(pBytes.length);
+                    dos.write(pBytes);
+                }
+                BufferedImage aux = StickerStudioApp.auxImageForItem(it);
+                dos.writeBoolean(aux != null);
+                if (aux != null) {
+                    ByteArrayOutputStream ab = new ByteArrayOutputStream();
+                    ImageIO.write(aux, "png", ab);
+                    byte[] aBytes = ab.toByteArray();
+                    dos.writeInt(aBytes.length);
+                    dos.write(aBytes);
+                }
             }
         }
         Files.write(outFile.toPath(), SecurityGuard.encrypt(raw.toByteArray()));
@@ -351,7 +372,8 @@ public final class StudioExtras {
         Map<String, Object> result = new HashMap<>();
         try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(dec))) {
             String magic = dis.readUTF();
-            if (!"SSP_PROJECT_V1".equals(magic)) {
+            boolean isV2 = "SSP_PROJECT_V2".equals(magic);
+            if (!"SSP_PROJECT_V1".equals(magic) && !isV2) {
                 throw new IOException("Unsupported project file format");
             }
             int sLen = dis.readInt();
@@ -376,6 +398,20 @@ public final class StudioExtras {
                 int iLen = dis.readInt();
                 if (iLen <= 0 || iLen > 50_000_000) throw new SecurityException("Invalid embedded image size");
                 sp.pngBytes = dis.readNBytes(iLen);
+                if (isV2) {
+                    if (dis.readBoolean()) {
+                        int pLen = dis.readInt();
+                        if (pLen < 0 || pLen > 512_000) throw new SecurityException("Invalid sticker spec size");
+                        Properties p = new Properties();
+                        p.load(new ByteArrayInputStream(dis.readNBytes(pLen)));
+                        sp.specProps = p;
+                    }
+                    if (dis.readBoolean()) {
+                        int aLen = dis.readInt();
+                        if (aLen <= 0 || aLen > 50_000_000) throw new SecurityException("Invalid embedded aux image size");
+                        sp.auxPngBytes = dis.readNBytes(aLen);
+                    }
+                }
                 list.add(sp);
             }
             result.put("photos", list);

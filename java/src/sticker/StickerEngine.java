@@ -1337,29 +1337,19 @@ public class StickerEngine {
     }
 
     /**
-     * Pro Background Remover: Edge-connected flood-fill from image borders
-     * so interior whites/highlights are preserved, with smooth 1px edge feathering.
+     * Pro Background Remover: Edge-connected flood-fill from image borders with
+     * upper-border median sampling and chroma-weighted protection so warm skin
+     * highlights and enclosed interior whites are preserved on portraits/stickers.
      */
     public BufferedImage removeBackground(BufferedImage src, int tolerance) {
         int w = src.getWidth(), h = src.getHeight();
         BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         int[] pixels = src.getRGB(0, 0, w, h, null, 0, w);
 
-        // Estimate background color from the 4 corners
-        int[] corners = {pixels[0], pixels[w - 1], pixels[(h - 1) * w], pixels[h * w - 1]};
-        long sumR = 0, sumG = 0, sumB = 0;
-        int opaqueCorners = 0;
-        for (int c : corners) {
-            if (((c >>> 24) & 0xFF) > 20) {
-                sumR += (c >>> 16) & 0xFF;
-                sumG += (c >>> 8) & 0xFF;
-                sumB += c & 0xFF;
-                opaqueCorners++;
-            }
-        }
-        int bgR = opaqueCorners > 0 ? (int) (sumR / opaqueCorners) : 255;
-        int bgG = opaqueCorners > 0 ? (int) (sumG / opaqueCorners) : 255;
-        int bgB = opaqueCorners > 0 ? (int) (sumB / opaqueCorners) : 255;
+        // Estimate background color via median of top edge & upper 75% left/right edges
+        // so dark clothing/torsos touching the bottom border never skew backdrop color.
+        int[] bgRgb = estimateBorderBackground(pixels, w, h);
+        int bgR = bgRgb[0], bgG = bgRgb[1], bgB = bgRgb[2];
 
         boolean[] visited = new boolean[w * h];
         boolean[] isBg = new boolean[w * h];
@@ -1394,10 +1384,8 @@ public class StickerEngine {
             int r = (argb >>> 16) & 0xFF;
             int g = (argb >>> 8) & 0xFF;
             int b = argb & 0xFF;
-            int dr = r - bgR, dg = g - bgG, db = b - bgB;
-            int distSq = dr * dr + dg * dg + db * db;
 
-            if (a < 20 || distSq <= tolSq) {
+            if (a < 20 || isBgMatch(r, g, b, bgR, bgG, bgB, tolSq)) {
                 isBg[idx] = true;
                 int x = idx % w, y = idx / w;
                 if (x > 0 && !visited[idx - 1]) { visited[idx - 1] = true; queue[tail++] = idx - 1; }
@@ -1422,7 +1410,7 @@ public class StickerEngine {
                     if (bgNeighbors > 0) {
                         int argb = pixels[idx];
                         int a = (argb >>> 24) & 0xFF;
-                        int newA = Math.max(0, (int) Math.round(a * (1.0 - bgNeighbors * 0.16)));
+                        int newA = Math.max(0, (int) Math.round(a * (1.0 - bgNeighbors * 0.20)));
                         pixels[idx] = (newA << 24) | (argb & 0x00FFFFFF);
                     }
                 }
@@ -1430,6 +1418,66 @@ public class StickerEngine {
         }
         out.setRGB(0, 0, w, h, pixels, 0, w);
         return out;
+    }
+
+    private static int[] estimateBorderBackground(int[] pixels, int w, int h) {
+        int stepX = Math.max(1, w / 16);
+        int stepY = Math.max(1, h / 16);
+        int maxSideY = Math.max(1, (int) Math.floor(h * 0.75));
+        int cap = (w / stepX) + 4 + 2 * (maxSideY / stepY + 2);
+        int[] rs = new int[cap], gs = new int[cap], bs = new int[cap];
+        int n = 0;
+        for (int x = 0; x < w && n < cap; x += stepX) {
+            int argb = pixels[x];
+            if (((argb >>> 24) & 0xFF) > 20) {
+                rs[n] = (argb >>> 16) & 0xFF;
+                gs[n] = (argb >>> 8) & 0xFF;
+                bs[n] = argb & 0xFF;
+                n++;
+            }
+        }
+        if (w > 0 && n < cap) {
+            int argb = pixels[w - 1];
+            if (((argb >>> 24) & 0xFF) > 20) {
+                rs[n] = (argb >>> 16) & 0xFF;
+                gs[n] = (argb >>> 8) & 0xFF;
+                bs[n] = argb & 0xFF;
+                n++;
+            }
+        }
+        for (int y = stepY; y < maxSideY && n + 1 < cap; y += stepY) {
+            int l = pixels[y * w];
+            if (((l >>> 24) & 0xFF) > 20) {
+                rs[n] = (l >>> 16) & 0xFF;
+                gs[n] = (l >>> 8) & 0xFF;
+                bs[n] = l & 0xFF;
+                n++;
+            }
+            if (w > 1) {
+                int r = pixels[y * w + (w - 1)];
+                if (((r >>> 24) & 0xFF) > 20) {
+                    rs[n] = (r >>> 16) & 0xFF;
+                    gs[n] = (r >>> 8) & 0xFF;
+                    bs[n] = r & 0xFF;
+                    n++;
+                }
+            }
+        }
+        if (n == 0) return new int[]{255, 255, 255};
+        java.util.Arrays.sort(rs, 0, n);
+        java.util.Arrays.sort(gs, 0, n);
+        java.util.Arrays.sort(bs, 0, n);
+        int mid = n >>> 1;
+        return new int[]{rs[mid], gs[mid], bs[mid]};
+    }
+
+    private static boolean isBgMatch(int r, int g, int b, int bgR, int bgG, int bgB, int tolSq) {
+        double dr = r - bgR, dg = g - bgG, db = b - bgB;
+        double meanD = (dr + dg + db) / 3.0;
+        double cdR = dr - meanD, cdG = dg - meanD, cdB = db - meanD;
+        double chromaSq = cdR * cdR + cdG * cdG + cdB * cdB;
+        // Weight chromaticity shift so warm skin highlights never bleed into neutral white/gray studio backdrops
+        return (dr * dr + dg * dg + db * db + chromaSq * 6.0) <= tolSq;
     }
 
     public BufferedImage enhanceImage(

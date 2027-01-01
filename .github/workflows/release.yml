@@ -28,12 +28,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "java/out" | Out-Null
           $src = Get-ChildItem -Path "java/src/sticker/*.java" | Where-Object { $_.Name -ne "JavaTest.java" } | ForEach-Object { $_.FullName }
-          javac -encoding UTF-8 -d "java/out" $src
+          javac --release 21 -encoding UTF-8 -d "java/out" $src
 
       - name: Build runnable JAR and SHA-256 checksum
         shell: pwsh
         run: |
-          $rawVer = if ($env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "2.2.0" }
+          $rawVer = if ($env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "2.8.0" }
           "APP_VERSION=$rawVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           New-Item -ItemType Directory -Force -Path "dist/input" | Out-Null
           "Implementation-Title: Sticker Studio Pro`nImplementation-Version: $rawVer`n" | Out-File -FilePath "dist/manifest.mf" -Encoding ascii
@@ -56,6 +56,10 @@ jobs:
             --input "dist/input" `
             --main-jar StickerStudioPro.jar `
             --main-class sticker.StickerStudioApp `
+            --java-options "-Dsun.java2d.d3d=false" `
+            --java-options "-Dsun.java2d.noddraw=true" `
+            --java-options "-Xms64m" `
+            --java-options "-Xmx768m" `
             --dest "dist"
           if (Test-Path "static/app_icon.png") {
             New-Item -ItemType Directory -Force -Path "dist/StickerStudioPro/static" | Out-Null

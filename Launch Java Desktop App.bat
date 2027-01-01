@@ -21,7 +21,7 @@ if "%NEED_BUILD%"=="0" (
 
 if "%NEED_BUILD%"=="1" (
     echo Compiling Sticker Studio Pro...
-    "%JAVAC%" -encoding UTF-8 -d "%~dp0java\out" "%~dp0java\src\sticker\SecurityGuard.java" "%~dp0java\src\sticker\StickerEngine.java" "%~dp0java\src\sticker\PreflightChecker.java" "%~dp0java\src\sticker\SheetPreset.java" "%~dp0java\src\sticker\SheetExporter.java" "%~dp0java\src\sticker\AutoUpdater.java" "%~dp0java\src\sticker\LicenseManager.java" "%~dp0java\src\sticker\StudioTheme.java" "%~dp0java\src\sticker\StudioImagePicker.java" "%~dp0java\src\sticker\QrGenerator.java" "%~dp0java\src\sticker\QrImageShare.java" "%~dp0java\src\sticker\WebImageImporter.java" "%~dp0java\src\sticker\StudioExtras.java" "%~dp0java\src\sticker\StickerStudioApp.java"
+    "%JAVAC%" --release 21 -encoding UTF-8 -d "%~dp0java\out" "%~dp0java\src\sticker\SecurityGuard.java" "%~dp0java\src\sticker\StickerEngine.java" "%~dp0java\src\sticker\PreflightChecker.java" "%~dp0java\src\sticker\SheetPreset.java" "%~dp0java\src\sticker\SheetExporter.java" "%~dp0java\src\sticker\AutoUpdater.java" "%~dp0java\src\sticker\LicenseManager.java" "%~dp0java\src\sticker\StudioTheme.java" "%~dp0java\src\sticker\StudioImagePicker.java" "%~dp0java\src\sticker\QrGenerator.java" "%~dp0java\src\sticker\QrImageShare.java" "%~dp0java\src\sticker\WebImageImporter.java" "%~dp0java\src\sticker\StudioExtras.java" "%~dp0java\src\sticker\StickerStudioApp.java"
     if %errorlevel% neq 0 (
         echo [ERROR] Java compilation failed.
         pause
@@ -29,4 +29,4 @@ if "%NEED_BUILD%"=="1" (
     )
 )
 
-start "" "%JAVAW%" -cp "%~dp0java\out" sticker.StickerStudioApp
+start "" "%JAVAW%" -Dsun.java2d.d3d=false -Dsun.java2d.noddraw=true -Xms64m -Xmx768m -cp "%~dp0java\out" sticker.StickerStudioApp
